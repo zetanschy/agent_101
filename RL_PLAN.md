@@ -20,7 +20,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | 0. Get ready: both repos in step | done |
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
-| 3. Baseline and fast settings | done (2026-12-30), except the memory and speed of a training run with 8,192 envs or more: **needs the whole GPU** |
+| 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
 | 4 to 7 | not started |
 
 ## Context
@@ -46,7 +46,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | **First gain only** | **14–21 h** |
 | First gain + cheap physics in stage A, if it runs 2× faster | 9–14 h |
 
-**Measured on the new task (2026-12-30), per update of 131K steps, learning included:** 10.8 s with fast physics and 15.1 s with accurate physics, at 4,096 envs in the 10 GB that were free. That makes the 3,000 + 1,250 updates about 14 h. With 8,192 envs the simulation alone drops from 9.2 to 5.8 s (fast) and from 12.7 to 8.5 s (accurate), so expect about 10 h; that needs the whole GPU and is not measured yet. Stage D adds 3–4 h. Nut threading is harder than ours, so we may need fewer updates.
+**Measured on the new task (2026-12-30), per update of 131K steps, learning included:** 6.0 s with fast physics at 16,384 envs, with SGS's batch size, in 9.6 GB. Accurate physics is not measured at that size: about 8 s, from its speed at 8,192. That makes the 3,000 + 1,250 updates about 8 h, and stage D 2–3 h more. The first updates of an untrained policy were timed; a policy that grasps may run slower. Nut threading is harder than ours, so we may need fewer updates.
 
 ## What the twin says about the new cup
 
@@ -192,7 +192,7 @@ Known gap: grasp 0 A. At 1/1800 s the GPU lifts it 98% of the time; more solver 
 
 **Fast settings,** one measured change at a time, as the port did:
 
-1. **How many envs:** 2,048 envs give 6,100 decisions/s, 4,096 give 10,400, 8,192 give 15,400 (accurate physics). The task keeps 1/2 of the contacts and 2/3 of the constraint rows it reserved before, so 8,192 envs take about 10 GB instead of 19. To try when the GPU is free: 16,384.
+1. **How many envs:** 2,048 envs give 6,100 decisions/s, 4,096 give 10,400, 8,192 give 15,400 (accurate physics). The task keeps 1/2 of the contacts and 2/3 of the constraint rows it reserved before, so 8,192 envs take about 10 GB instead of 19. **Then 16,384 fit in 6.5 GB:** most of the memory was scratch space for 48 convex collisions per env, and at most 2.4 happen, so 8 are kept (`nccdmax`). Learning with SGS's batch needed about 17 GB more; the PointNet now works through it in pieces, 4.5 GB or less. Fast physics: 8,192 envs give 20,500 decisions/s, 16,384 give 28,500, 24,576 give 31,300. By that slope 65,536 envs need about 24 GB plus learning: only with the whole GPU, barely, and with little speed left to gain.
 2. **Cheap physics: 20 substeps instead of 30,** 1.4× as fast, in `Mjlab-CapToMug-So101-Twin-Sgs-Fast`. Once the cap and the cup rest on the plane, 1/600 s is as stable as 1/900 s.
 
    | Test | 30 substeps | 20 substeps |
