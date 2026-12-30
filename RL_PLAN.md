@@ -19,8 +19,9 @@ What we are about to try, why, and what each phase must reach before the next on
 |---|---|
 | 0. Get ready: both repos in step | done |
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
-| 2. Build the task | start states written and made (2026-12-30). **Next: the reward, the sampler and the 10 Hz action** |
-| 3 to 7 | not started |
+| 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
+| 3. Baseline and fast settings | **next**; needs the whole GPU |
+| 4 to 7 | not started |
 
 ## Context
 
@@ -45,7 +46,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | **First gain only** | **14–21 h** |
 | First gain + cheap physics in stage A, if it runs 2× faster | 9–14 h |
 
-Based on 12–18 s per update of 131K steps, worked out from the old task's measured speed. The real-arm variation (stage D) adds 3–5 h. The new task's speed is measured in Phase 3. Nut threading is harder than ours, so we may need fewer updates. Memory: 4,096 envs use about 12 of 32 GB, so 8,192 should fit when nothing else uses the GPU.
+Based on 12–18 s per update of 131K steps, worked out from the old task's measured speed. **First measurement of the new task: 23 s** (2,048 envs, random actions, simulation only), which would make the 14–21 h about 28 h. More envs should help. The real-arm variation (stage D) adds 3–5 h. The new task's speed is measured in Phase 3. Nut threading is harder than ours, so we may need fewer updates. Memory: 4,096 envs use about 12 of 32 GB, so 8,192 should fit when nothing else uses the GPU.
 
 ## What the twin says about the new cup
 
@@ -167,9 +168,10 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 ## Phase 2: build the paper task in mjlab (code can start during Phase 1)
 
 - **Start states, done:** [cap_to_mug_resets.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_resets.py) has the four families and the check, and uses UWLab's `StateBuffer` straight from `thirdparty/uwlab`. [make_starts.py](thirdparty/mjlab/scripts/so101_twin/make_starts.py) makes the bank and a picture of each family, and drops arm poses that touch the arm's own base or the wall behind it, which the sim cannot see (the sysid recorder's check). Made in 7 min on the training PC: `/mnt/data/checkpoints/agent_101_mjlab/starts/red_cup.pt`, 8,192 of each family. Loaded again and held for 0.5 s, 99.8–99.9% of held, near and anywhere are still valid. In 13% of near goal a finger brushes the cup, which moves in only 0.3%. From near goal, opening the jaw alone solves 99%.
-- **The sampler, next:** UWLab's `SuccessMonitor`, used the same way, and its `beta_sampling_probs` and `reset_accumulator` ported (`nist/mdp/events.py`, BSD-3, credited), because that file needs Isaac Lab.
-- **New task `Mjlab-CapToMug-So101-Twin-Sgs`** in [cap_to_mug_cfgs.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_cfgs.py), built from `so101_cap_to_mug_points_env_cfg` with rewards, curriculum, terminations and resets replaced. 10 s episodes: the recorded ones average 5.4 s.
-- **`IntegratedJointPositionAction`:** starts from the state's saved servo targets (done); still to do, spread each 10 Hz step over three 30 Hz targets.
+- **The sampler, done** (`start_from_bank`, same file): UWLab's `SuccessMonitor`, used the same way, and its `beta_sampling_probs` and `reset_accumulator` ported (`nist/mdp/events.py`, BSD-3, credited), because that file needs Isaac Lab. It refuses a bank made for another twin, and logs `SGS/success_rate/<family>` and `SGS/share/<family>`.
+- **The task `Mjlab-CapToMug-So101-Twin-Sgs`, done,** in [cap_to_mug_cfgs.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_cfgs.py), built from `so101_cap_to_mug_points_env_cfg` with rewards, curriculum, terminations and resets replaced. 10 s episodes: the recorded ones average 5.4 s.
+- **`IntegratedJointPositionAction`:** starts from the state's saved servo targets, and spreads each 10 Hz step over three 30 Hz targets (done). One 10 Hz step moves the arm exactly as three 30 Hz ones.
+- **Where learning can start:** with random actions from the bank, 59% of the near-goal episodes that ended were successes, 2% of held, 0% of near object and anywhere. Blow-ups: 7 in 266,240 decisions.
 - **Start states are generated only in the frozen twin.** If the twin changes, make them again.
 - **Look before training:** the user sees images of each family first.
 

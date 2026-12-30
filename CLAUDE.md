@@ -173,7 +173,8 @@ speed. The teacher scores below were measured before that, at up to 3 rad/s: to 
 them, use mjlab `7712cbc`.
 
 `Mjlab-CapToMug-So101-Twin-Points` is the same task with an actor that sees the cap and the mug
-as points instead of poses.
+as points instead of poses. `Mjlab-CapToMug-So101-Twin-Sgs` is the papers' version of it, the one
+to train next ([RL_PLAN.md](RL_PLAN.md)): it needs the start states in `ckpt/starts/red_cup.pt`.
 
 The first, reward-tuned task is the **state teacher**: its actor and critic see privileged sim state,
 including finger-cap contact sensors. A two-camera student is distilled from it (see
