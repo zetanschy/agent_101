@@ -1,7 +1,8 @@
-# RL plan: cap-to-mug with OmniReset + SGS on one RTX 5090
+# RL plan: put the cap into the red cup, with OmniReset + SGS on one RTX 5090
 
 What we are about to try, why, and what each phase must reach before the next one starts.
-[CLAUDE.md](CLAUDE.md) has the short version and the commands.
+[CLAUDE.md](CLAUDE.md) has the short version and the commands. The code and some lines here still say
+"mug": since 2026-12-30 that is the red party cup.
 
 **Sources**
 
@@ -17,15 +18,15 @@ What we are about to try, why, and what each phase must reach before the next on
 | Phase | State on 2026-12-30 |
 |---|---|
 | 0. Get ready: both repos in step | done |
-| 1. Make the twin match the bench | servos identified on the real arm; the mug replaced by a new cup, measured. **Next: weigh the cup and the cap, then freeze the twin** |
-| 2. Build the task | not started; its code can be written during Phase 1 |
-| 3 to 7 | not started; they wait for the frozen twin |
+| 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
+| 2. Build the task | **next, on the training PC** |
+| 3 to 7 | not started |
 
 ## Context
 
-**Goal.** Train the cap-to-mug policy the way the papers do, on one RTX 5090, then run it on the real SO-101, learning system identification (sysid) along the way.
+**Goal.** Train the cap-to-cup policy the way the papers do, on one RTX 5090, then run it on the real SO-101, learning system identification (sysid) along the way.
 
-**Why change.** The current teacher scores 88/100 in sim, but it needed 15 hand-tuned reward terms, a penalty schedule and several failed runs. The papers replace that with **good start states and one simple reward**. The old teacher stays as the score to beat and as a testing tool.
+**Why change.** The old teacher scored 88/100 in sim with the steel mug, but it needed 15 hand-tuned reward terms, a penalty schedule and several failed runs, and with the new cup it is down to about half. The papers replace that with **good start states and one simple reward**. The old teacher stays as the score to beat and as a testing tool.
 
 **The second problem.** Our camera student scores 27–30/100. SGS saw the same: on peg insertion the student got 55% from a teacher that sees object poses, and 98% from one that sees a point cloud and treats equivalent orientations alike. So we take the paper's teacher and student too.
 
@@ -46,6 +47,23 @@ What we are about to try, why, and what each phase must reach before the next on
 
 Based on 12–18 s per update of 131K steps, worked out from the old task's measured speed. The real-arm variation (stage D) adds 3–5 h. The new task's speed is measured in Phase 3. Nut threading is harder than ours, so we may need fewer updates. Memory: 4,096 envs use about 12 of 32 GB, so 8,192 should fit when nothing else uses the GPU.
 
+## What the twin says about the new cup
+
+Measured on 2026-12-30 with the identified servos.
+
+**The old teachers knock it over.** 300 seeded layouts each, cap in the cup for 1 s:
+
+| Old teacher | Steel mug, 300 g | Cup, 5 g (assumed) | Same cup, 20 g |
+|---|---|---|---|
+| `model_3700`, 3 rad/s | 81% | 55% | 69% |
+| 1 rad/s teacher (2026-11-13, `model_3900`) | 84% | 51% | 65% |
+
+- **The cup's weight decides much of the score,** and it is not known. Its two assumed numbers disagree: a 1 mm wall would weigh 15–18 g, and 5 g would need a 0.3 mm wall. So the twin keeps 5 g, the hardest case, and stage D varies it from 5 to 18 g.
+- **The fingers do not fit inside once they open.** Opened 15 mm wider than the cap, they touch the cup unless the cap's centre is at least 5–20 mm above the rim. Closed on the cap they fit to about 2 cm below it. The old teachers let go near the mug's floor; here the cap must be let go at the rim.
+- **Dropping it from there is forgiving:** let go 5–30 mm above the rim and up to 25 mm off centre, the cap lands inside at least 92% of the time. At 30 mm off, 17–50%.
+- **The thin wall holds in the simulator:** a cap thrown at it from outside at up to 2 m/s never went through, and the cup stands still when nothing touches it.
+- **Known flaw, not from the cup:** the physics blows up about once per 24,000 steps (1% of 10 s episodes; once per 30,000 with the steel mug) and that episode restarts. Look for the cause in Phase 3, before the long run.
+
 ## The method, applied to our task
 
 **What comes from where**
@@ -62,8 +80,8 @@ Based on 12–18 s per update of 131K steps, worked out from the old task's meas
 
 | Term | Weight |
 |---|---|
-| Success: cap inside the mug and no finger touching it (ends the episode) | +100 |
-| Failure: mug tipped, cap out of reach, or abnormal joint speed (ends the episode) | −1 |
+| Success: cap inside the cup and no finger touching it (ends the episode) | +100 |
+| Failure: cup tipped, cap out of reach, or abnormal joint speed (ends the episode) | −1 |
 | Action size / action change / joint speed | −1e-5 / −1e-4 / −1e-4 |
 
 Going home is no longer learned: a scripted move does it after the drop.
@@ -72,14 +90,14 @@ Going home is no longer learned: a scripted move does it after the drop.
 
 | Family | Cap | Arm |
 |---|---|---|
-| Near goal | inside the mug, from the floor to just above the rim | gripper around it, random opening |
+| Near goal | over the cup, from 2 cm below the rim to 3 cm above it | gripper closed on it: open, it would touch the cup |
 | Held | in the gripper, in the air | random poses |
 | Near object | on the table | gripper around it, random offset and opening |
 | Anywhere | on the table, normal layouts | random poses, including the real rest pose |
 | **Demonstrated** (from the port) | moments along a full solution | same moment |
 
-- **First four:** sample arm joints, compute where the gripper is, and put the cap (and mug, for near goal) there. This avoids inverse kinematics, awkward on a 5-joint arm. Keep only states that stay put in the sim, with no overlap and no start that already counts as success.
-- **Demonstrated:** the port says pick-ups were "never" learned without these. The old teacher can record them in the twin. **Only positions are used, never the actions.** For a new task, a few teleop episodes in the twin would do the same job. One run without this family will show whether we need it.
+- **First four:** sample arm joints, compute where the gripper is, and put the cap (and cup, for near goal) there. This avoids inverse kinematics, awkward on a 5-joint arm. Keep only states that stay put in the sim, with no overlap and no start that already counts as success.
+- **Demonstrated:** the port says pick-ups were "never" learned without these. The old teachers can record them in the twin: they still succeed about half the time with the cup, and only the successes are kept. **Only positions are used, never the actions.** For a new task, a few teleop episodes in the twin would do the same job. One run without this family will show whether we need it.
 
 **3. The SGS sampler, with the port's settings.** It remembers how often each start ends in success and starts more often from those near 50%. Memory 16 episodes instead of 100, κ=3, T=1, 3% uniform, because on one GPU each state is visited only about 100–150 times in 12 h.
 
@@ -117,13 +135,14 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 
 | What | In the twin now |
 |---|---|
-| Cap weight | 2.5 g, assumed |
-| Cap diameter, height, wall | 29 mm "provisional": two estimates disagree (23–26 and 28.7–32.1 mm) |
-| Cup weight | 5 g, assumed. A cup this light tips and slides easily, so this one matters most |
+| Cap weight | 2.5 g, assumed; 1.5–3 g from its size and the plastic. Varied in stage D |
+| Cap diameter | **settled:** 29.3 mm, fitted from the cameras and the gripper (±0.85 mm); by hand it measures 30 mm, within that error |
+| Cap height | 13.9 mm, fitted the same way, ±2.3 mm |
+| Cup weight | 5 g, assumed; 5–18 g from its size and the plastic. Varied in stage D |
 | Cup height, lip, upper and foot diameter | **measured:** 90.5, 68.5, 63 and 42 mm ([red_cup.py](sim/real2sim/red_cup.py)). The 1 mm wall is a guess |
 | Friction of cap on mat, cap on finger plastic, mug on mat | handbook values. Tilt the surface until it slides: friction = tan(angle) |
 
-**1b. Record our arm.** The fit in use comes from 46 s of ordinary teleop. [sysid_record.py](scripts/robot/sysid_record.py), run as `./robot sysid-record`: goals at 30 Hz, positions, load and voltage read as fast as the bus allows. The voltage also settles 7.4 V or 12 V, which nobody has checked and which sets the torque limit.
+**1b. Record our arm.** The fit in use comes from 46 s of ordinary teleop. [sysid_record.py](scripts/robot/sysid_record.py), run as `./robot sysid-record`: goals at 30 Hz, positions, load and voltage read as fast as the bus allows. The voltage sets the torque limit: 4.8 V, measured.
 
 | Motion | Reveals |
 |---|---|
@@ -140,7 +159,7 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 
 **Done 2026-12-30** ([numbers](sim/real2sim/mujoco/README.md)): waypoints 0.60° → 0.44°, teleop episode 2 0.64° → 0.67°. Dry friction turned out to grow with the load. The weighed-object run was skipped, and the jaw keeps its old numbers.
 
-**1d. Check a real grasp.** Replay the recorded real picks in the new twin, then freeze it.
+**1d. Check a real grasp.** Done with the new servos: the recorded real picks end as before. The twin is frozen on that.
 
 **1e. Lesson page:** real-vs-sim plots of this arm, to learn from.
 
@@ -151,12 +170,12 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 - **New `cap_to_mug_resets.py`** beside [cap_to_mug_mdp.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_mdp.py): the families, the check, the saved bank and the sampler. Ports UWLab's `beta_sampling_probs` and `reset_accumulator` (`thirdparty/uwlab`, `nist/mdp/events.py`, BSD-3, credited). Reuses `sample_layouts`, `GRASP_POINT`, `cap_in_mug`, `fingers_on_cap`, `mug_tipped` and `cap_lost`.
 - **New task `Mjlab-CapToMug-So101-Twin-Sgs`** in [cap_to_mug_cfgs.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_cfgs.py), built from `so101_cap_to_mug_points_env_cfg` with rewards, curriculum, terminations and resets replaced. 10 s episodes: the recorded ones average 5.4 s.
 - **`IntegratedJointPositionAction`:** take the start state's saved target (today it always resets to the rest pose, so a mid-task start would jerk away), and spread each 10 Hz step over three 30 Hz targets.
-- **Start states are generated only in the frozen twin.** The demonstrated ones are re-recorded there by the old teacher, because the old recordings used the guessed cap size.
+- **Start states are generated only in the frozen twin.** The demonstrated ones are re-recorded there by the old teacher, because the old recordings have the steel mug and the old servos.
 - **Look before training:** the user sees images of each family first.
 
 ## Phase 3: baseline and fast settings (short tests, no training)
 
-**Baseline.** Changing the twin makes old scores incomparable, so the old teachers, the existing students and pi0.5 are scored again on the 100 eval stages of the frozen twin.
+**Baseline.** Changing the twin makes old scores incomparable, so the old teachers, the existing students and pi0.5 are scored again on the 100 eval stages of the frozen twin. With the cup at 5 g, expect 51–55% from the old teachers.
 
 **Fast settings,** one measured change at a time, as the port did:
 
@@ -177,7 +196,7 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 
 All stages use 131K steps per update, action noise kept between 0.1 and 10, and the paper's network and learning rate (512-256-128-64, 1e-4). The port's fifth stage is skipped: it took 37% of the time for no clear gain.
 
-Stage D is what makes it ready for the real arm: stiffness, torque limit, damping, friction, masses and joint offset vary, using mjlab's `envs/mdp/dr` functions. Ranges start from [live/dr.py](sim/real2sim/live/dr.py) and shrink where Phase 1 measured the value. OmniReset uses ±20% around its identified arm.
+Stage D is what makes it ready for the real arm: stiffness, torque limit, damping, friction, masses and joint offset vary, using mjlab's `envs/mdp/dr` functions. Ranges start from [live/dr.py](sim/real2sim/live/dr.py) and shrink where Phase 1 measured the value. The two unknown weights get their full range: cup 5–18 g, cap 1.5–3 g. OmniReset uses ±20% around its identified arm.
 
 **Stop points in stage A** (times at today's speed). Success should rise near goal first, then held, near object, anywhere.
 
@@ -193,13 +212,13 @@ Stage D is what makes it ready for the real arm: stiffness, torque limit, dampin
 
 ## Phase 5: a fast simulator for this one scene (after the first run)
 
-**Why:** our simulator does about 7,400–11,000 steps/s and the port's about 980,000. That is why we need hours and it needs minutes. A simulator written only for this arm, cap and mug closes most of that gap. The likely result is minutes to about an hour per run, which is a guess until measured.
+**Why:** our simulator does about 7,400–11,000 steps/s and the port's about 980,000. That is why we need hours and it needs minutes. A simulator written only for this arm, cap and cup closes most of that gap. The likely result is minutes to about an hour per run, which is a guess until measured.
 
 **When:** once the Phase 4 teacher passes its gate. That proves the start states and reward, and gives us a policy to check the new simulator with. Phases 6 and 7 do not wait for it.
 
 **How,** following the port's own steps:
 1. Read every constant from the running twin, not from documentation.
-2. Write the physics for this scene (6 joints, cap, mug, table, fingers) and compare single steps with the twin until they agree.
+2. Write the physics for this scene (6 joints, cap, cup, table, fingers) and compare single steps with the twin until they agree.
 3. Play the Phase 4 teacher from the same starts in both. Where the results differ, the physics differs. This found nearly all of the port's mistakes; one of them dropped a policy from 77–92% to 6%.
 4. Only then make it fast, one measured change at a time.
 5. Train there, score in the twin. **The twin keeps the last word.**
@@ -208,7 +227,7 @@ Stage D is what makes it ready for the real arm: stiffness, torque limit, dampin
 
 ## Phase 6: camera student, the SGS way
 
-- **Network:** one ResNet-18 per camera (front and grip), plus joints, gripper pose and previous action. While training it also predicts the cap and mug positions, as UWLab's code does. First time it on the CPU, where it must hold 10 Hz.
+- **Network:** one ResNet-18 per camera (front and grip), plus joints, gripper pose and previous action. While training it also predicts the cap and cup positions, as UWLab's code does. First time it on the CPU, where it must hold 10 Hz.
 - **Data:** the student drives half of the envs and the teacher labels every step. Changes go in [collect.py](thirdparty/mjlab/scripts/so101_twin/collect.py), [student.py](thirdparty/mjlab/scripts/so101_twin/student.py), and in [student_policy.py](scripts/openpi/student_policy.py) and [student_worker.py](webui/student_worker.py) for the 10 Hz decisions.
 - **One difference from the paper:** we work in rounds (collect, train, score) with our existing renderer, instead of rendering every training step on the GPU. Students trained on the GPU renderer's flat frames scored 0/20 in the live twin.
 

@@ -157,7 +157,8 @@ every recording made in the twin before that belongs to the old ones: score agai
 Teacher `model_3700` at its own 3 rad/s, on the 100 stages in mjlab: 94 with the old, 84 with the new.
 
 **The mug is a new cup since 2026-12-30:** the red party cup, 90.5 mm high, 68.5 mm at the lip,
-42 mm at the foot, no handle (`sim/real2sim/red_cup.py`). Its 5 g and 1 mm wall are assumed: weigh it.
+42 mm at the foot, no handle (`sim/real2sim/red_cup.py`). Its 5 g and 1 mm wall are assumed
+(there is no scale): RL training varies the cup from 5 to 18 g.
 - Drawn layouts (`random`, the seeded stages, mjlab) use the cup, under the old name "mug". Each stage
   seed keeps its cap and mug positions.
 - Recorded episodes (`real:N`, the replays, `check_twin.py replay`) keep the steel mug they were filmed with.
