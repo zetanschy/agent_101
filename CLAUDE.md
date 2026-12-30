@@ -6,7 +6,8 @@ SO-ARM101 robot learning: a leader + follower arm, LeRobot and openpi pi0.5 in D
 calibrated MuJoCo/Isaac twin of the bench. The current project is the cap-to-mug task ("Put the
 cap into the red cup"): sim demos → real-arm DAgger/Sirius rounds → benchmarks in sim and on the
 arm. [DAGGER.md](DAGGER.md) holds every command of those rounds as run; [README.md](README.md)
-covers setup, training and the openpi vs lerobot comparison.
+covers setup, training and the openpi vs lerobot comparison. The next experiments train the same
+task with RL, the way two papers do: [RL_PLAN.md](RL_PLAN.md).
 
 ## Two PCs
 
@@ -30,6 +31,24 @@ the other.
 - **On the training PC:** `/home` is nearly full, so datasets, checkpoints and logs go under
   `/mnt/data/checkpoints/agent_101_mjlab`. The login is shared: before stopping a GPU job, find out
   who started it and ask.
+
+## What we are trying next: OmniReset + SGS
+
+Train cap-to-mug with RL the papers' way instead of tuning more rewards. [RL_PLAN.md](RL_PLAN.md)
+is the approved plan: links, status, time estimates, stop points and the gate of each phase. Read
+it before touching the RL task, and update its status table when a phase ends.
+
+- **From OmniReset:** many kinds of start state (cap near the goal, in the gripper, near the
+  gripper, anywhere), and the arm's identified numbers varied by about ±20% in training.
+- **From SGS:** one success reward (+100, failure −1, tiny motion penalties); start more often from
+  the states that succeed about half the time; a point-cloud teacher, then a DAgger camera student.
+- **From the fast port** (`metamorphysics/mmp_sgs_uwlab`, SGS on one RTX 5090): its sampler
+  settings, start states taken from demonstrations (positions only, never the actions), and cheap
+  physics first, accurate physics after. Our own fast simulator comes only after the first run.
+- **Order:** identify the servos and measure the objects → freeze the twin → start states → teacher
+  → camera student → real arm. No long run starts before the twin is frozen.
+- **Don't add shaping rewards** (reach, grasp, lift). If learning stalls, look at the start states
+  and the twin first. The reward-tuned teacher described below is the score to beat.
 
 ## How the repo is driven
 
@@ -138,7 +157,7 @@ them, use mjlab `7712cbc`.
 `Mjlab-CapToMug-So101-Twin-Points` is the same task with an actor that sees the cap and the mug
 as points instead of poses.
 
-The current task is the **state teacher**: its actor and critic see privileged sim state,
+The first, reward-tuned task is the **state teacher**: its actor and critic see privileged sim state,
 including finger-cap contact sensors. A two-camera student is distilled from it (see
 "Camera dataset and the BC student"). The trained teacher is `zetanschy/mjlab_so101_cap_to_mug_teacher` on the Hub:
 `model_3700`, trained with the servo dead time. With the identified 1.0 frame it ends with the
