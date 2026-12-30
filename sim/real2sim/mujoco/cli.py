@@ -105,7 +105,7 @@ def cmd_sysid_fit(a) -> int:
     if a.write and any(json.loads(str(r["meta"])).get("sim") for r in recs):
         raise SystemExit("error: a recording of the simulated arm says nothing about the real one; not writing it")
     res = sysid.identify(recs, a.ds, starts=a.starts, log=_say)
-    old, new = (np.exp(sysid.to_x(res[k])) for k in ("old", "new"))
+    old, new = np.exp(sysid.to_x(res["old"])), np.exp(sysid.to_x(res["new"], res["delay"]))
     _say(f"\n  {'':22s} {'before':>9s} {'now':>9s}")
     for n, x, y in zip(sysid.NAMES, old, new):
         _say(f"  {n:22s} {x:9.4f} {y:9.4f}" + ("   kept: the starts disagreed" if n in res["kept"] else ""))
@@ -113,7 +113,7 @@ def cmd_sysid_fit(a) -> int:
          f"   at {res['volts']:.1f} V")
     _say("\n  sim minus real, RMS deg (" + " ".join(sysid.URDF_JOINTS) + ")")
     for n in res["scores"]["new"]:
-        tag = "held out" if n in (*sysid.HELD_OUT, "teleop ep2") else "fitted"
+        tag = "held out" if n in sysid.HELD_OUT else "fitted" if n != "gripper" else "-"
         _say(f"  {n:11s} {tag:8s} before " + " ".join(f"{v:5.2f}" for v in res["scores"]["old"][n]) + "   now "
              + " ".join(f"{v:5.2f}" for v in res["scores"]["new"][n]))
     _say("\nPASS: better on the held-out motions and no worse on the old teleoperation" if res["passes"] else

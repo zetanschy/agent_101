@@ -157,7 +157,8 @@ error is sim − real in degrees; + means the sim jaw is more open (`runs/taper_
 Per joint, in SI units:
 
 ```
-tau = clip(kp (u - q) - kd qdot, ±effort) - damping qdot - frictionloss sign(qdot)
+tau = clip(kp (u - q) - kd qdot, ±effort) - damping qdot - friction sign(qdot)
+friction = frictionloss + load_friction |gravity torque on the joint|
 ```
 
 - `u` is the recorded action. It is clamped to the firmware limits, held for one frame,
@@ -181,7 +182,34 @@ Test conditions: mjlab's constants (kp 17.8, kv 2.0, armature 0.1), ep0, no dead
 - Euler and implicitfast agree to 0.01° at both dt 1/480 and 1/900.
 - The cause is the clamp: damping b outside a clamp F caps the speed at F/b = 0.75 rad/s.
 
-### Identification
+### Identification from motions made for it (`sysid.py`, 2026-12-30): the arm's numbers in use
+
+`./robot sysid-record` on the real arm at its 4.8 V supply, plus teleop episodes 0 and 1 for
+speed. The wrist camera touched the wall behind the arm at 87.4 s, so the reads from 87.2 to
+93.6 s are cut (`rec_20261230_052118_nowall.npz`). Three starts agree on every number.
+
+| | kp N·m/rad | damping | armature kg·m² | frictionloss N·m | load_friction | dead time | clamp N·m |
+|---|---|---|---|---|---|---|---|
+| before (teleop alone, below) | 9.354 | 0.770 | 0.0090 | 0.04–0.29 per joint | 0 | 33 ms | 3.41 |
+| **now, all five arm joints** | **8.04** | **0.720** | **0.0171** | **0.057** | **0.48** | **12 ms** | **2.85** |
+
+- **The friction grows with the load.** The gap between the two resting positions of a goal
+  reached from above and from below, with no fit: ~0.11 N·m at the wrist, ~0.27 at the elbow,
+  0.47 at the shoulder reaching out. One law replaces five constants.
+- **The dead time** is shorter because a teleop recording reads the state ~9 ms before it sends
+  the action; the old fit counted that as the servo's.
+- **The clamp** is measured: kp over the duty the load register shows per radian of error, the
+  same on shoulder, elbow and wrist.
+- **The Jaw** keeps its old numbers. Its free opening and closing is 0.5° worse (3.7° → 4.2°).
+- **Not tested:** a weighed object (`--payload`), so the friction law is only checked against the
+  arm's own weight.
+
+| Held out, mean of the five arm joints | before | now |
+|---|---|---|
+| random waypoints | 0.60° | **0.44°** |
+| teleop ep2 | 0.64° | 0.67° |
+
+### The first identification, from teleop (`servo_fit.py`): still the Jaw's
 
 - Input and target: action → observation.state, with contacts off.
 - Train on episodes 0 and 1; episode 2 is held out.

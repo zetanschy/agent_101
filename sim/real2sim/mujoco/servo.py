@@ -7,7 +7,14 @@ cycle, clamps the duty to Max_Torque_Limit (100 % on the arm, 50 % on the grippe
 and a DC motor turns the duty into torque. So, at the output shaft:
 
     tau = clip(kp (u - q) - kd qdot, -effort, +effort)     the controller, clamped
-          - damping qdot - frictionloss sign(qdot)          the motor, NOT clamped
+          - damping qdot - friction sign(qdot)              the motor, NOT clamped
+    friction = frictionloss + load_friction |gravity torque on the joint|
+
+The friction grows with the load because the load presses the gear teeth together.
+MEASURED (sysid.py, 2026-12-30, the two resting positions of a goal reached from above
+and from below): ~0.11 N.m at the wrist under 0.12 N.m, ~0.27 at the elbow under 0.5,
+0.47 at the shoulder under 0.67. One law fits all five arm joints. Every engine
+sets it once per 30 Hz frame (ServoModel.friction).
 
 The clamp is on the controller's output (the duty), so the motor's back-EMF and
 viscous friction act OUTSIDE it: at full duty the torque still falls with speed.
@@ -55,6 +62,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass, field, replace
+from functools import cached_property
 
 import numpy as np
 
@@ -89,6 +97,7 @@ class JointServo:
     flex_stiffness: float | None = None  # Jaw only: series finger compliance, N.m/rad
     flex_damping: float | None = None  # N.m.s/rad
     source: str = "provisional"
+    load_friction: float = 0.0  # dry friction per N.m of gravity torque on the joint
 
     def replace(self, **kw) -> "JointServo":
         return replace(self, **kw)
@@ -118,6 +127,16 @@ class ServoModel:
         js[name] = js[name].replace(**kw)
         return self.replace(joints=js)
 
+    @cached_property
+    def _dry(self) -> tuple:
+        js = [self.joints[n] for n in URDF_JOINTS]
+        return np.array([j.frictionloss for j in js]), np.array([j.load_friction for j in js])
+
+    def friction(self, load) -> np.ndarray:
+        """The joints' dry friction (N.m) under the gravity torques `load`: (..., 6), URDF order."""
+        f0, k = self._dry
+        return f0 + k * np.abs(load)
+
     # --- config round trip ---------------------------------------------------------
     @classmethod
     def from_scene(cls, scene) -> "ServoModel":
@@ -135,7 +154,8 @@ class ServoModel:
                 js[n] = JointServo(float(g["kp"]), float(g.get("kd", 0.0)), float(g["damping"]), float(g["armature"]),
                                    float(g["frictionloss"]), float(g["effort_limit"]),
                                    float(flex["stiffness"]) if flex else None,
-                                   float(flex["damping"]) if flex else None, g.get("source", ""))
+                                   float(flex["damping"]) if flex else None, g.get("source", ""),
+                                   float(g.get("load_friction", 0.0)))
             mv = a.get("max_velocity")
             return cls(js, float(a["dead_time_s"]), None if mv is None else float(mv), a.get("source", ""),
                        {k: a[k] for k in ("stall_torque", "metrics", "fit") if k in a})
@@ -157,7 +177,8 @@ class ServoModel:
         for n in URDF_JOINTS:
             j = self.joints[n]
             g = {"source": s.get(n, j.source), "kp": _r(j.kp), "kd": _r(j.kd), "damping": _r(j.damping),
-                 "armature": _r(j.armature), "frictionloss": _r(j.frictionloss), "effort_limit": _r(j.effort)}
+                 "armature": _r(j.armature), "frictionloss": _r(j.frictionloss), "load_friction": _r(j.load_friction),
+                 "effort_limit": _r(j.effort)}
             if j.flex_stiffness is not None:
                 g["flex"] = {"source": s.get(FLEX_JOINT, "fitted: grip_hold.py"), "stiffness": _r(j.flex_stiffness),
                              "damping": _r(j.flex_damping or 0.0)}
@@ -165,8 +186,8 @@ class ServoModel:
         r = self.joints["Rotation"]
         out = {
             "source": top.pop("source", self.source),
-            "model": f"{MODEL_ID}: tau = clip(kp (u - q) - kd qdot, +-effort_limit) - damping qdot - frictionloss "
-                     "sign(qdot); u = recorded action clamped to the firmware limits, delayed by dead_time_s, "
+            "model": f"{MODEL_ID}: tau = clip(kp (u - q) - kd qdot, +-effort_limit) - damping qdot - (frictionloss "
+                     "+ load_friction |gravity torque|) sign(qdot); u = recorded action clamped to the firmware limits, delayed by dead_time_s, "
                      "slewed at <= max_velocity; Jaw = horn (encoder) + coaxial series flex hinge to the finger",
             "dead_time_s": _r(self.dead_time), "max_velocity": None if self.max_velocity is None else _r(self.max_velocity),
             "joints": joints,

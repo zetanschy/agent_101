@@ -103,6 +103,7 @@ class MujocoEngine(Engine):
         self._look = None
         # domain randomization (live/dr.py): none until the server applies a draw
         self._dr, self._db, self._bias, self._noise, self._dr_rng = None, None, None, 0.0, None
+        self._friction_gain = 1.0
         if look:  # the dataset-derived mat and key light (look_mujoco.py); plain colours without look build
             try:
                 from . import look_mujoco
@@ -248,6 +249,7 @@ class MujocoEngine(Engine):
             self._dr = dr.Applier(self.b)
         extra = self._dr.apply(p)
         self.goals.dead_time = (extra["dead_time"] / self.fps) if extra["dead_time"] else self.servo.dead_time
+        self._friction_gain = extra["friction_gain"]
         self._db, self._bias, self._noise, self._dr_rng = extra["deadband"], extra["bias"], extra["noise"], rng
 
     def step(self) -> None:
@@ -257,6 +259,7 @@ class MujocoEngine(Engine):
             return
         b, d, n = self.b, self.d, self.b.physics.substeps
         with self._viewer_lock():
+            b.model.dof_frictionloss[b.dadr] = self._friction_gain * self.servo.friction(d.qfrc_bias[b.dadr])
             for s in range(n):  # the replay's substep clock: (k + s/n) / fps
                 u = self.goals.at((self._k + s / n) / self.fps)
                 if self._db is not None:  # servo dead zone: no torque while the error is inside it

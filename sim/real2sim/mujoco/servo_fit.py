@@ -113,6 +113,7 @@ class ArmSim:
         t = 0.0
         for k in range(T):
             out[k] = d.qpos[b.qadr]
+            m.dof_frictionloss[b.dadr] = servo.friction(d.qfrc_bias[b.dadr])
             for _ in range(n_sub):
                 ctrl[act] = stream.at(t)
                 mj.mj_step(m, d)

@@ -53,6 +53,7 @@ def test_the_pose_that_hit_the_wall_is_refused(monkeypatch):
 
 
 def test_the_batch_simulation_is_servo_fits(scene, servo):
+    servo = servo.replace(dead_time=6 / (S.FPS * S.SUBSTEPS))  # whole steps: ArmSim rounds up to one
     g = scene.units().to_urdf(np.concatenate([S._hold(S.BASE, 0.5), S._move(S.BASE, S.BASE + [0, 20, -20, 10, 30, 20])]))
     t = np.arange(len(g)) / S.FPS
     sim = S.Sim(scene)
@@ -63,12 +64,12 @@ def test_the_batch_simulation_is_servo_fits(scene, servo):
 
 
 def test_the_fit_finds_a_known_servo(scene, servo, plan):
-    true = servo.replace(dead_time=0.022, joints={n: j.replace(kp=j.kp * 1.35, damping=j.damping * 0.75, frictionloss=j.frictionloss * 1.4)
+    true = servo.replace(dead_time=0.022, joints={n: j.replace(kp=j.kp * 0.85, damping=j.damping * 0.75, frictionloss=0.06, load_friction=0.45)
                                                   for n, j in servo.joints.items()})
     rec = record(scene, true, plan, ("steps", "holds"))
     segs = S.segments(rec, {}, scene, servo.max_velocity)
     assert [s["name"] for s in segs] == ["steps", "holds"]
-    found, _, _ = S.fit(servo, segs, starts=1, log=lambda s: None)
+    found, _, _, _ = S.fit(servo, segs, starts=1, log=lambda s: None)
     got, want = (dict(zip(S.NAMES, np.exp(S.to_x(s)))) for s in (found, true))
-    for n in ("kp", "damping", "friction Pitch", "friction Elbow", "dead time"):
+    for n in ("kp", "damping", "friction", "load friction", "dead time"):
         assert got[n] == pytest.approx(want[n], rel=0.05), n

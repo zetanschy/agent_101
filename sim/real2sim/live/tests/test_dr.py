@@ -34,14 +34,22 @@ def test_draws_are_seeded_and_in_range():
 
 def test_applied_from_nominal_never_compounding(eng):
     m, act = eng.b.model, eng.b.act
-    kp0, fl0, cam0 = m.actuator_gainprm[act, 0].copy(), m.dof_frictionloss.copy(), m.cam_pos.copy()
+    kp0, cam0 = m.actuator_gainprm[act, 0].copy(), m.cam_pos.copy()
+
+    def friction(gain):  # the engine sets it at every step, from the load
+        load = eng.d.qfrc_bias[eng.b.dadr].copy()
+        eng.step()
+        assert np.allclose(m.dof_frictionloss[eng.b.dadr], gain * eng.servo.friction(load))
+
     for s in range(3):
         p = dr.draw("all", np.random.default_rng(s))
         eng.apply_dr(p, np.random.default_rng(s))
         assert np.allclose(m.actuator_gainprm[act, 0], kp0 * p["physics"]["kp_gain"])
         assert np.allclose(-m.actuator_biasprm[act, 1], m.actuator_gainprm[act, 0])
+        friction(np.asarray(p["physics"]["friction_gain"]))
     eng.apply_dr(dr.draw("visual", np.random.default_rng(9)), np.random.default_rng(0))
-    assert np.allclose(m.actuator_gainprm[act, 0], kp0) and np.allclose(m.dof_frictionloss, fl0)
+    assert np.allclose(m.actuator_gainprm[act, 0], kp0)
+    friction(1.0)
     assert eng._bias is None and eng._db is None and eng.goals.dead_time == eng.servo.dead_time
     assert not np.allclose(m.cam_pos, cam0)  # visual moved the camera mounts
 

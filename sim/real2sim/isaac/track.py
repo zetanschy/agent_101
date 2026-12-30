@@ -51,7 +51,6 @@ def track_goals(model, state_rad: np.ndarray, fps: float, substeps: int, gripper
         m.body_iquat[g] = gripper_inertial["quat"]
     kp = np.array([model.joints[n].kp for n in arm])
     kd = np.array([model.joints[n].kd for n in arm])
-    fl = np.array([model.joints[n].frictionloss for n in arm])
     T = len(state_rad)
     t = np.arange(T) / fps
     sp = CubicSpline(t, state_rad[:, :5], bc_type="natural")
@@ -67,6 +66,7 @@ def track_goals(model, state_rad: np.ndarray, fps: float, substeps: int, gripper
         d.qacc[:] = 0.0
         d.qacc[dadr[:5]] = qdd[i]
         mujoco.mj_inverse(m, d)
+        fl = model.friction(d.qfrc_bias[dadr])[:5]
         tau = d.qfrc_inverse[dadr[:5]] + fl * np.tanh(qd[i] / 0.02)
         u[i] = q[i] + (tau + kd * qd[i]) / kp
     return u

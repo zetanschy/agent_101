@@ -169,7 +169,6 @@ def track_goals(scene, servo: ServoModel, state_rad: np.ndarray, fps: float, sub
     d = mujoco.MjData(m)
     kp = np.array([servo.joint(n).kp for n in URDF_JOINTS[:5]])
     kd = np.array([servo.joint(n).kd for n in URDF_JOINTS[:5]])
-    fl = np.array([servo.joint(n).frictionloss for n in URDF_JOINTS[:5]])
     jaw_q = state_rad[0, 5]
     u = np.empty((len(ts), 5))
     for i in range(len(ts)):
@@ -179,6 +178,7 @@ def track_goals(scene, servo: ServoModel, state_rad: np.ndarray, fps: float, sub
         d.qacc[:] = 0.0
         d.qacc[b.dadr[:5]] = qdd[i]
         mujoco.mj_inverse(m, d)
+        fl = servo.friction(d.qfrc_bias[b.dadr])[:5]
         tau = d.qfrc_inverse[b.dadr[:5]] + fl * np.tanh(qd[i] / 0.02)
         u[i] = q[i] + (tau + kd * qd[i]) / kp
     return u
@@ -258,6 +258,7 @@ def run(scene, episode: int, cfg: Config | None = None, servo: ServoModel | None
             mujoco.mj_forward(m, d)
             ctrl = state[k + 1]
             continue
+        m.dof_frictionloss[b.dadr] = servo.friction(d.qfrc_bias[b.dadr])
         for s in range(n_sub):
             tt = (k + s / n_sub) / fps
             ctrl = stream.at(tt)

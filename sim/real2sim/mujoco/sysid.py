@@ -9,12 +9,14 @@ score on motions the fit never saw.
 
     steps       +-8 deg jumps, joint by joint              dead time
     slow        +-8 deg at 4 deg/s                         dry friction (the lag flips with the direction)
-    holds       five poses, each reached from both sides   kp: sag = gravity torque / kp
+    holds       five poses, each reached from both sides   kp: sag = gravity torque / kp; friction under load
     chirp       0.25 -> 3 Hz, joint by joint               damping, armature
     multisine   all arm joints at once
-    gripper     free opening and closing                   the Jaw
+    gripper     free opening and closing                   not fitted (yet): only scored
     waypoints   HELD OUT: random poses
     loaded      HELD OUT: holds with a weighed object in the jaws (--payload)
+    teleop      episodes 0-1 of the calibration dataset: the speed (60-100 deg/s) the motions above
+                stay under; episode 2 HELD OUT
 
 SAFETY. plan() plays every motion in the twin first and raises unless each one stays
 CLEAR_M away from the table, from the arm's own base and from the wall behind it (WALL_Y),
@@ -23,12 +25,14 @@ the home pose's own clearance.
 The recorder refuses anything but a plan file, and stops when the arm leaves the twin's
 prediction.
 
-WHAT IS FITTED. One kp, damping and armature for the five arm joints (the same STS3215),
-a frictionloss per joint, the dead time, and the Jaw's own kd, damping, armature and
-frictionloss at the shared kp. Not fitted on the arm: kd, because below the torque clamp
-only kd + damping shows; and the clamp itself, because no safe motion reaches it. The
-fit runs from several starts, and a number the starts disagree on is not identified: it
-keeps its old value and the rest is fitted again.
+WHAT IS FITTED. One servo for the five arm joints (they are the same STS3215): kp, damping,
+armature, the dry friction and how it grows with the load (servo.py), the dead time; and the
+extra delay between a teleop recording's state and its action, which is the recorder's, not
+the servo's. Not fitted: kd, because below the torque clamp only kd + damping shows; the
+clamp, because no safe motion reaches it (full_duty_torque measures it from the load register
+instead); and the Jaw, which keeps its servo_fit / grip_hold numbers. The fit runs from
+several starts, and a number the starts disagree on is not identified: it keeps its old value
+and the rest is fitted again.
 """
 
 from __future__ import annotations
@@ -45,7 +49,7 @@ from .. import kinematics, paths
 from ..scene import load as load_scene
 from ..units import LEROBOT_JOINTS, URDF_JOINTS
 from . import servo_fit as F
-from .servo import BAM_STALL, GoalStream, ServoModel
+from .servo import GoalStream, ServoModel
 
 FPS = 30
 BASE = np.array([0.0, -30.0, 0.0, 0.0, -88.0, 20.0])  # lerobot units (deg, gripper %)
@@ -54,9 +58,9 @@ CLEAR_M = 0.04
 WALL_Y = 0.105  # m behind the base's origin: measured, the wrist camera touched the wall there on 2026-12-30
 HAND = ("wrist", "gripper", "jaw", "klip_support", "kwc500")
 LIMIT_DEG = 5.0
-HELD_OUT = ("waypoints", "loaded")
+HELD_OUT = ("waypoints", "loaded", "teleop ep2")
 HOLDS = ((-30, 0, 0), (0, 0, 0), (25, -30, 0), (-50, 0, 0), (-30, 30, 30))  # lift, elbow, wrist flex
-SUBSTEPS = 30  # dt 1/900 s, the RL twin's; arm only, no contacts
+SUBSTEPS = 15  # dt 1/450 s: arm only, no contacts; the same scores as at 1/900
 
 
 # --- the motions (lerobot units, 30 Hz goals) ---------------------------------------------
@@ -158,6 +162,19 @@ class Sim:
         s = GoalStream(goal[k], 1 / self.dt, 0.0, vmax, self.arm.limits, q0=goal[k[0]])
         return np.array([s.at(i * self.dt) for i in range(n)])
 
+    def load(self, state: np.ndarray) -> np.ndarray:
+        """(6,) qfrc_bias of a full-physics state (time, qpos, qvel, ...): the gravity torques."""
+        import mujoco
+
+        m, d = self.arm.m, self.arm.d
+        d.qpos[:], d.qvel[:] = state[1:1 + m.nq], state[1 + m.nq:1 + m.nq + m.nv]
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_comPos(m, d)
+        mujoco.mj_comVel(m, d)
+        out = np.empty(m.nv)
+        mujoco.mj_rne(m, d, 0, out)
+        return out[self.arm.b.dadr]
+
     def run(self, servos: list, u0: np.ndarray, q0, t: np.ndarray) -> np.ndarray:
         """(servos, len(t), 6) joint angles at the times t (s after the start)."""
         import mujoco
@@ -180,8 +197,16 @@ class Sim:
         x0 = np.empty(mujoco.mj_stateSize(a.m, full))
         mujoco.mj_getState(a.m, a.d, x0, full)
         data = [mujoco.MjData(a.m) for _ in range(min(len(servos), os.cpu_count() or 1))]
-        state, _ = rollout.rollout(models, data, np.tile(x0, (len(servos), 1)), ctrl)
-        q = np.concatenate([np.tile(np.asarray(q0, float), (len(servos), 1, 1)), state[:, :, 1 + np.asarray(b.qadr)]], 1)
+        state = np.tile(x0, (len(servos), 1))
+        q = [np.tile(np.asarray(q0, float), (len(servos), 1, 1))]
+        with rollout.Rollout(nthread=len(data)) as pool:
+            for k in range(0, n, SUBSTEPS):  # a frame at a time: the friction follows the load
+                for sv, m, x in zip(servos, models, state):
+                    m.dof_frictionloss[b.dadr] = sv.friction(self.load(x))
+                out, _ = pool.rollout(models, data, state, ctrl[:, k:k + SUBSTEPS])
+                state = out[:, -1].copy()
+                q.append(out[:, :, 1 + np.asarray(b.qadr)])
+        q = np.concatenate(q, 1)
         x = np.clip(np.asarray(t) / self.dt, 0, n - 1e-6)
         lo = x.astype(int)
         w = (x - lo)[None, :, None]
@@ -300,62 +325,85 @@ def segments(rec: dict, sims: dict, scene, vmax) -> list:
             continue
         t0, t1 = t_goal[k[0]], t_goal[k[-1]] + 1 / FPS
         r = np.flatnonzero((t_read >= t0) & (t_read < t1))
+        r = r[::max(int(len(r) / (t1 - t0) / 100), 1)]  # 100 reads/s are plenty for 30 Hz goals
         out.append({"name": name, "sim": sim, "t": t_read[r] - t0, "q": state[r], "q0": np.median(state[r][:5], 0),
                     "u0": sim.stream(t_goal, goal, t0, t1, vmax), "jaw": name != "loaded"})
     return out
 
 
-def errors_deg(servos: list, seg: dict) -> np.ndarray:
-    """(servos, reads, 6) sim minus real; the Jaw is 0 where an object blocks it."""
+def teleop(scene, sim: Sim, episode: int, vmax) -> dict:
+    """An episode of the calibration dataset as fit data. Its state was read a little before
+    its action was sent, so it sees the servo's dead time plus a delay of its own."""
+    d = F.episode_data(scene, episode)
+    n = len(d["goal"])
+    t = np.arange(n) / FPS
+    return {"name": f"teleop ep{episode}", "sim": sim, "t": t, "q": d["state"], "q0": d["state"][0],
+            "u0": sim.stream(t, d["goal"], 0.0, n / FPS, vmax), "jaw": False}
+
+
+def errors_deg(servos: list, seg: dict, delays=None) -> np.ndarray:
+    """(servos, reads, 6) sim minus real; the Jaw is 0 where an object blocks it.
+    delays: the teleop recordings' own delay (s), per servo."""
+    if delays is not None and seg["name"].startswith("teleop"):
+        servos = [s.replace(dead_time=s.dead_time + x) for s, x in zip(servos, delays)]
     e = np.degrees(seg["sim"].run(servos, seg["u0"], seg["q0"], seg["t"]) - seg["q"])
     if not seg["jaw"]:
         e[..., 5] = 0.0
     return np.where(np.isfinite(e), e, 1e3)
 
 
-def score(servo: ServoModel, segs: list) -> dict:
-    return {s["name"]: np.sqrt((errors_deg([servo], s)[0] ** 2).mean(0)) for s in segs}
+def score(servo: ServoModel, segs: list, delay: float = 0.0) -> dict:
+    return {s["name"]: np.sqrt((errors_deg([servo], s, [delay])[0] ** 2).mean(0)) for s in segs}
+
+
+def full_duty_torque(recs: list, kp: float) -> float | None:
+    """The clamp (N.m) at the recording's supply: kp over the duty the firmware spends per
+    radian of error, on joints at rest. None for the simulated arm, which has no load register."""
+    duty = []
+    for r in recs:
+        k = np.clip(np.searchsorted(r["t_goal"], r["t_read"], side="right") - 1, 9, len(r["t_goal"]) - 1)
+        held = np.abs(r["goal"][k] - r["goal"][k - 9]).max(1) < 1e-6  # the goal stood still for 0.3 s
+        err = np.radians(np.abs(r["goal"][k] - r["state"]))[:, :5]
+        rest = held[:, None] & (r["speed"][:, :5] == 0) & (err > math.radians(1.5))
+        duty.append(np.abs(r["load"][:, :5])[rest] / 1000 / err[rest])
+    duty = np.concatenate(duty)
+    return kp / float(np.median(duty)) if len(duty) else None
 
 
 # --- the fit ------------------------------------------------------------------------------------
 
-ARM, JAW = URDF_JOINTS[:5], URDF_JOINTS[5]
-NAMES = ("kp", "damping", "armature", *(f"friction {j}" for j in ARM),
-         "jaw kd", "jaw damping", "jaw armature", "jaw friction", "dead time")
-_KEY = {"kp": "kp", "kd": "kd", "damping": "damping", "armature": "armature", "friction": "frictionloss"}
+ARM = URDF_JOINTS[:5]
+NAMES = ("kp", "damping", "armature", "friction", "load friction", "dead time", "teleop delay")
+LO, HI = np.log(np.array([F.BOUNDS["kp"], F.BOUNDS["damping"], F.BOUNDS["armature"], F.BOUNDS["frictionloss"],
+                          (0.01, 2.0), (0.002, 0.12), (0.001, 0.05)])).T
 
 
-def _bounds(name: str) -> tuple:
-    if name == "dead time":
-        return math.log(0.002), math.log(0.12)
-    return tuple(math.log(x) for x in F.BOUNDS[_KEY[name.removeprefix("jaw ").split()[0]]])
-
-
-def to_x(s: ServoModel) -> np.ndarray:
-    a, j = s.joint(ARM[0]), s.joint(JAW)
-    v = [a.kp, a.damping, a.armature, *(s.joint(n).frictionloss for n in ARM), j.kd, j.damping, j.armature,
-         j.frictionloss, s.dead_time]
-    return np.array([np.clip(math.log(x), *_bounds(n)) for x, n in zip(v, NAMES)])
+def to_x(s: ServoModel, delay: float = 0.005) -> np.ndarray:
+    """log-parameters; the arm joints' own frictions, if they differ, as their geometric mean."""
+    a = s.joint(ARM[0])
+    dry = float(np.exp(np.mean([math.log(max(s.joint(n).frictionloss, 1e-3)) for n in ARM])))
+    v = [a.kp, a.damping, a.armature, dry, max(a.load_friction, 1e-3), s.dead_time, delay]
+    return np.clip(np.log(v), LO, HI)
 
 
 def from_x(base: ServoModel, x: np.ndarray) -> ServoModel:
-    v = np.exp(x)
-    js = {n: base.joint(n).replace(kp=v[0], damping=v[1], armature=v[2], frictionloss=v[3 + i]) for i, n in enumerate(ARM)}
-    js[JAW] = base.joint(JAW).replace(kp=v[0], kd=v[8], damping=v[9], armature=v[10], frictionloss=v[11])
-    return base.replace(joints=js, dead_time=float(v[12]))
+    v = [float(y) for y in np.exp(x)]
+    js = {n: base.joint(n).replace(kp=v[0], damping=v[1], armature=v[2], frictionloss=v[3], load_friction=v[4]) for n in ARM}
+    return base.replace(joints={**base.joints, **js}, dead_time=v[5])
 
 
 def fit(base: ServoModel, segs: list, starts: int = 3, loose: float = 1.25, log=print) -> tuple:
-    """(servo, {parameter: spread between the starts}, [parameters kept at base])."""
+    """(servo, teleop delay, {parameter: spread between the starts}, [parameters kept at base])."""
     from scipy.optimize import least_squares
 
-    train = [s for s in segs if s["name"] not in HELD_OUT]
+    train = [s for s in segs if s["name"] not in (*HELD_OUT, "gripper")]
+    every = np.arange(len(NAMES) if any(s["name"].startswith("teleop") for s in train) else len(NAMES) - 1)
     ref, step = to_x(base), 0.04
-    lo, hi = np.array([_bounds(n) for n in NAMES]).T
 
     def residuals(X: np.ndarray) -> np.ndarray:  # every motion counts the same, however long it is
         sv = [from_x(base, x) for x in X]
-        return np.concatenate([errors_deg(sv, s).reshape(len(X), -1) / math.sqrt(len(s["t"])) for s in train], 1)
+        return np.concatenate([errors_deg(sv, s, np.exp(X[:, 6]))[..., :5].reshape(len(X), -1) / math.sqrt(len(s["t"]))
+                               for s in train], 1)
 
     def solve(x0: np.ndarray, free: np.ndarray):
         def full(z):
@@ -367,14 +415,15 @@ def fit(base: ServoModel, segs: list, starts: int = 3, loose: float = 1.25, log=
             r = residuals(full(np.concatenate([z[None], z + step * np.eye(len(free))])))
             return ((r[1:] - r[0]) / step).T
 
-        return least_squares(lambda z: residuals(full(z))[0], np.clip(x0[free], lo[free] + 1e-3, hi[free] - 1e-3), jac,
-                             bounds=(lo[free], hi[free]), loss="soft_l1", f_scale=0.02, xtol=1e-3, ftol=1e-3, max_nfev=25)
+        return least_squares(lambda z: residuals(full(z))[0], np.clip(x0[free], LO[free] + 1e-3, HI[free] - 1e-3), jac,
+                             bounds=(LO[free], HI[free]), loss="soft_l1", f_scale=0.02, xtol=1e-3, ftol=1e-3, max_nfev=25)
 
-    rng, free = np.random.default_rng(0), np.arange(len(NAMES))
-    X0 = [ref] + [ref + rng.uniform(-0.6, 0.6, len(ref)) for _ in range(starts - 1)]
+    rng, first = np.random.default_rng(0), ref.copy()
+    first[4] = max(ref[4], math.log(0.3))  # from ~0 its log barely moves the residuals
+    X0 = [first] + [first + rng.uniform(-0.6, 0.6, len(ref)) for _ in range(starts - 1)]
     sols = []
     for i, x0 in enumerate(X0):
-        sols.append(solve(x0, free))
+        sols.append(solve(x0, every))
         log(f"  start {i}: cost {sols[-1].cost:.5f} after {sols[-1].nfev} tries")
     best = min(sols, key=lambda r: r.cost)
     good = [r.x for r in sols if r.cost < 1.05 * best.cost]
@@ -382,54 +431,46 @@ def fit(base: ServoModel, segs: list, starts: int = 3, loose: float = 1.25, log=
         log("  WARNING: every start ended somewhere else, so nothing says which numbers are identified")
     spread = dict(zip(NAMES, np.exp(np.ptp(good, axis=0)))) if len(good) > 1 else {}
     kept = [n for n in NAMES if spread.get(n, 1.0) > loose]
-    x = best.x
+    x = x_all = ref.copy()
+    x_all[every] = best.x
     if kept:
         log(f"  not identified, kept at the old value: {', '.join(kept)}")
-        free = np.array([i for i, n in enumerate(NAMES) if n not in kept])
+        free = np.array([i for i in every if NAMES[i] not in kept])
         x = ref.copy()
-        x[free] = solve(best.x, free).x
-    return from_x(base, x), spread, kept
+        x[free] = solve(x_all, free).x
+    return from_x(base, x), float(np.exp(x[6])), spread, kept
 
 
 def identify(recs: list, ds: str | None = None, starts: int = 3, log=print) -> dict:
     """Fit the recordings and score old against new on what was held out."""
-    from . import grip_hold
-
     sc = load_scene(ds)
     old = ServoModel.from_scene(sc)
     volt = np.concatenate([r["volt"].ravel() for r in recs])
     volts = float(np.nanmedian(volt)) if np.isfinite(volt).any() else math.nan  # the simulated arm has none
-    # The clamp is the full-duty stall, proportional to the supply on the 7.4 V servo that
-    # BAM measured; a 12 V one stalls at about the same torque (servo.BAM_STALL).
-    stall = BAM_STALL * volts / 7.4 if 5.0 < volts < 9.0 else BAM_STALL
-    start = old.replace(joints={n: j if n == JAW else j.replace(effort=stall) for n, j in old.joints.items()})
-    sims: dict = {}
+    sims: dict = {0.0: Sim(sc)}
     segs = [s for r in recs for s in segments(r, sims, sc, old.max_velocity)]
-    new, spread, kept = fit(start, segs, starts, log=log)
-    hold = grip_hold.analyse(sc, new.joint(JAW).kp)  # the squeezes of the calibration dataset, at the new kp
-    new = new.with_joint(JAW, effort=hold["effort_limit"], flex_stiffness=hold["flex_stiffness"],
-                         flex_damping=grip_hold.flex_damping(hold["flex_stiffness"], F._finger_inertia(sc)))
-    ep2 = F.episode_data(sc, 2)
-    scores = {}
-    for tag, sv in (("old", old), ("new", new)):
-        scores[tag] = score(sv, segs)
-        scores[tag]["teleop ep2"] = F.rmse_deg(F.ArmSim(sc).run(sv, ep2), ep2)
+    segs += [teleop(sc, sims[0.0], e, old.max_velocity) for e in (0, 1, 2)]
+    new, delay, spread, kept = fit(old, segs, starts, log=log)
+    stall = full_duty_torque(recs, new.joint(ARM[0]).kp)
+    if stall:
+        new = new.replace(joints={n: j.replace(effort=stall) if n in ARM else j for n, j in new.joints.items()})
+    scores = {"old": score(old, segs), "new": score(new, segs, delay)}  # the old dead time was fitted on teleop: delay included
     arm = lambda tag, names: float(np.mean([scores[tag][n][:5].mean() for n in names]))  # noqa: E731
-    held = [n for n in scores["new"] if n in HELD_OUT]
+    held = [n for n in scores["new"] if n in ("waypoints", "loaded")]
     ok = bool(held) and arm("new", held) < arm("old", held) and arm("new", ["teleop ep2"]) <= arm("old", ["teleop ep2"]) + 0.05
-    return {"old": old, "new": new, "scores": scores, "spread": spread, "kept": kept, "volts": volts, "passes": ok}
+    return {"old": old, "new": new, "delay": delay, "scores": scores, "spread": spread, "kept": kept, "volts": volts, "passes": ok}
 
 
 def write_servo_json(res: dict, recs: list[str], ds: str | None = None) -> str:
     """The new servos over config/<ds>.servo.json; what described the old fit is dropped."""
     sc = load_scene(ds)
     cfg = json.loads(paths.config_path(sc.ds, "servo").read_text())
-    rows = {n: {"source": f"measured: sysid.score, deg ({'held out' if n in (*HELD_OUT, 'teleop ep2') else 'fitted'})",
+    rows = {n: {"source": f"measured: sysid.score, deg ({'held out' if n in HELD_OUT else 'fitted' if n != 'gripper' else 'not fitted'})",
                 "rmse_deg": v.round(3).tolist(), "before_deg": res["scores"]["old"][n].round(3).tolist()}
             for n, v in res["scores"]["new"].items()}
-    src = (f"fitted: MUJOCO sysid.fit on {', '.join(recs)}; not identified, kept: {', '.join(res['kept']) or 'none'}; "
-           f"arm effort_limit = stall at the measured {res['volts']:.1f} V; Jaw effort_limit and flex: grip_hold")
-    act = res["new"].to_config({n: src for n in URDF_JOINTS} | {"Jaw_flex": "fitted: grip_hold at the new kp"}, source=src,
+    src = (f"fitted: MUJOCO sysid.fit on {', '.join(recs)} and teleop episodes 0-1 (their own delay {res['delay'] * 1000:.0f} ms); "
+           f"not identified, kept: {', '.join(res['kept']) or 'none'}; effort_limit measured: sysid.full_duty_torque at {res['volts']:.1f} V")
+    act = res["new"].to_config({n: src for n in ARM}, source=src,
                                metrics={"source": "measured: sysid.score, sim minus real", "motions": rows})
     keep = {k: v for k, v in cfg["actuator"].items() if k not in ("per_joint_model", "kv_crosscheck")}
     return F.write_layer(sc.ds, {**cfg, "actuator": {**keep, **act}})

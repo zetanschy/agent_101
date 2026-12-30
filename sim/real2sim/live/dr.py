@@ -56,7 +56,7 @@ RANGES = {
     "effort_gain": (0.85, 1.15),     # the torque clamp
     "damping_gain": (0.7, 1.4),      # joint viscous damping
     "friction_gain": (0.7, 2.0),     # joint dry friction (stiction): small corrections stall
-    "dead_time_frames": (1.0, 3.0),  # bus + firmware latency (fitted: 1 frame)
+    "dead_time_frames": (0.36, 3.0), # bus + firmware latency (sysid: 0.36), up to the real loop's
     "deadband_deg": (0.0, 0.35),     # servo dead zone: 0-4 encoder ticks, no torque inside it
     "sensor_bias_deg": 1.0,          # a calibration offset per joint, held for the episode
     "sensor_noise_deg": 0.10,        # read noise, every observation
@@ -178,22 +178,23 @@ class Applier:
             "cam_pos": m.cam_pos.copy(), "cam_quat": m.cam_quat.copy(),
             "gainprm": m.actuator_gainprm.copy(), "biasprm": m.actuator_biasprm.copy(),
             "forcerange": m.actuator_forcerange.copy(), "damping": m.dof_damping.copy(),
-            "frictionloss": m.dof_frictionloss.copy(), "friction": m.geom_friction.copy(),
+            "friction": m.geom_friction.copy(),
             "mass": m.body_mass.copy(), "inertia": m.body_inertia.copy(),
         }
 
     def apply(self, p: dict) -> dict:
-        """Returns the engine-side extras: {dead_time, deadband (rad, 6), bias (rad, 6), noise (rad)}."""
+        """Returns the engine-side extras: {dead_time, deadband (rad, 6), bias (rad, 6), noise (rad),
+        friction_gain (6; the engine sets the friction every frame, it follows the load)}."""
         m, n = self.b.model, self.nom
         for k, attr in (("light_diffuse", m.light_diffuse), ("light_dir", m.light_dir), ("mat_rgba", m.mat_rgba),
                         ("geom_rgba", m.geom_rgba), ("cam_pos", m.cam_pos), ("cam_quat", m.cam_quat),
                         ("gainprm", m.actuator_gainprm), ("biasprm", m.actuator_biasprm),
                         ("forcerange", m.actuator_forcerange), ("damping", m.dof_damping),
-                        ("frictionloss", m.dof_frictionloss), ("friction", m.geom_friction), ("mass", m.body_mass),
+                        ("friction", m.geom_friction), ("mass", m.body_mass),
                         ("inertia", m.body_inertia)):
             attr[:] = n[k]
         m.vis.headlight.ambient[:] = n["ambient"]
-        extra = {"dead_time": None, "deadband": None, "bias": None, "noise": 0.0}
+        extra = {"dead_time": None, "deadband": None, "bias": None, "noise": 0.0, "friction_gain": 1.0}
         v = p.get("visual")
         if v:
             if self.key >= 0:
@@ -227,13 +228,13 @@ class Applier:
                 m.actuator_forcerange[a] = n["forcerange"][a] * f["effort_gain"][j]
             for j, dof in enumerate(self.dofs):
                 m.dof_damping[dof] = n["damping"][dof] * f["damping_gain"][j]
-                m.dof_frictionloss[dof] = n["frictionloss"][dof] * f["friction_gain"][j]
             for k, ids in self.contacts.items():
                 for i in ids:
                     m.geom_friction[i, 0] = n["friction"][i, 0] * f["contact_friction_gain"][k]
             for k, gain in (("cap", f["cap_mass_gain"]), ("mug", f["mug_mass_gain"])):
                 for bid in self.bodies[k]:
                     m.body_mass[bid], m.body_inertia[bid] = n["mass"][bid] * gain, n["inertia"][bid] * gain
-            extra.update(dead_time=f["dead_time_frames"], deadband=np.radians(f["deadband_deg"]),
-                         bias=np.radians(f["sensor_bias_deg"]), noise=float(np.radians(f["sensor_noise_deg"])))
+            extra.update(friction_gain=np.asarray(f["friction_gain"]), dead_time=f["dead_time_frames"],
+                         deadband=np.radians(f["deadband_deg"]), bias=np.radians(f["sensor_bias_deg"]),
+                         noise=float(np.radians(f["sensor_noise_deg"])))
         return extra

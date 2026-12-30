@@ -136,7 +136,9 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 
 **Safety:** each motion is first played in the twin and refused if it touches the table; speed is capped; it stops on large tracking error or a hot servo. It runs on the arm PC, with a person at the power switch.
 
-**1c. Fit** (on the arm PC, CPU only) with [sysid.py](sim/real2sim/mujoco/sysid.py), run as `./robot real2sim mujoco sysid-fit`: it starts from several guesses, and any number the guesses disagree on keeps its old value. We do not copy NVIDIA's numbers: their shoulder-lift stiffness is 47.8 N·m/rad, yet their tutorial scales it by 0.22 (about 10.5) to match their own arm. Ours is 9.35.
+**1c. Fit** (on the arm PC, CPU only) with [sysid.py](sim/real2sim/mujoco/sysid.py), run as `./robot real2sim mujoco sysid-fit`: it starts from several guesses, and any number the guesses disagree on keeps its old value. We do not copy NVIDIA's numbers: their shoulder-lift stiffness is 47.8 N·m/rad, yet their tutorial scales it by 0.22 (about 10.5) to match their own arm. Ours is 8.04.
+
+**Done 2026-12-30** ([numbers](sim/real2sim/mujoco/README.md)): waypoints 0.60° → 0.44°, teleop episode 2 0.64° → 0.67°. Dry friction turned out to grow with the load. The weighed-object run was skipped, and the jaw keeps its old numbers.
 
 **1d. Check a real grasp.** Replay the recorded real picks in the new twin, then freeze it.
 

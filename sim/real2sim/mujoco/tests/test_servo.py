@@ -9,13 +9,30 @@ from real2sim.units import URDF_JOINTS
 
 
 def test_config_round_trip(servo):
+    servo = servo.with_joint("Pitch", load_friction=0.5)
     back = ServoModel.from_config(servo.to_config())
     assert math.isclose(back.dead_time, servo.dead_time, rel_tol=1e-5)
     for n in URDF_JOINTS:
         a, b = servo.joint(n), back.joint(n)
-        for k in ("kp", "kd", "damping", "armature", "frictionloss", "effort"):
+        for k in ("kp", "kd", "damping", "armature", "frictionloss", "load_friction", "effort"):
             assert math.isclose(getattr(a, k), getattr(b, k), rel_tol=1e-5), (n, k)
     assert (back.joint("Jaw").flex_stiffness is None) == (servo.joint("Jaw").flex_stiffness is None)
+
+
+def test_a_loaded_joint_sticks_over_a_wider_band(scene, servo):
+    """The same goal from above and from below: the gap between the two rests is the friction band."""
+    from real2sim.mujoco import servo_fit as F
+
+    def gap(k):
+        sv = servo.with_joint("Pitch", frictionloss=0.06, load_friction=k)
+        rest = []
+        for side in (0.1, -0.1):
+            g = np.zeros((90, 6))  # the arm reaching out: ~0.7 N.m on the shoulder
+            g[:45, 1] = side
+            rest.append(F.ArmSim(scene).run(sv, {"goal": g, "state": g, "fps": 30.0})[-1, 1])
+        return rest[0] - rest[1]
+
+    assert gap(0.5) > 2.5 * gap(0.0) > 0
 
 
 def test_goal_stream_delay_hold_clamp_slew():

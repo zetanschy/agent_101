@@ -135,7 +135,11 @@ class PhysxServo:
             return v
 
         self.kp, self.kd, self.damp = vec("kp"), vec("kd"), vec("damping")
-        self.arm, self.fl, self.eff = vec("armature"), vec("frictionloss"), vec("effort")
+        self.arm, self.eff = vec("armature"), vec("effort")
+        # shortcut: the friction at the teleop's mean gravity torques (N.m, URDF order), not the
+        # current ones; read them from PhysX when an Isaac result hinges on the shoulder's stiction
+        self.fl = vec("frictionloss") + vec("load_friction") * torch.tensor(
+            [(0.0, 0.40, 0.44, 0.09, 0.01, 0.0)[self.perm.index(i)] for i in range(n)], device=device)
         jaw = model.joints[URDF_JOINTS[GRIPPER]]
         self.j = perm[GRIPPER]
         self.flex = bool(flex and jaw.flex_stiffness)
