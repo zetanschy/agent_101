@@ -11,3 +11,6 @@
 	path = thirdparty/mjlab
 	url = https://github.com/zetanschy/mjlab.git
 	branch = feat/so101-push-t
+[submodule "thirdparty/uwlab"]
+	path = thirdparty/uwlab
+	url = https://github.com/UW-Lab/UWLab.git

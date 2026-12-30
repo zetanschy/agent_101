@@ -39,6 +39,8 @@ body in the right place, printing the exact command first. `./robot` with no ver
     needed (`git submodule update --init thirdparty/mjlab`); **never
     `git clone --recursive`**, which also pulls the large Isaac submodules.
   - `sim2real_so101`.
+  - `uwlab`: UW-Lab/UWLab, for reading only: the OmniReset and SGS papers' code. `main` is the
+    Isaac Lab 3 rewrite; OmniReset's original recipe is on its `isaaclab2` branch.
 
 ## Architecture worth knowing before editing
 
