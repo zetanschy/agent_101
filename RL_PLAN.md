@@ -19,14 +19,14 @@ What we are about to try, why, and what each phase must reach before the next on
 |---|---|
 | 0. Get ready: both repos in step | done |
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
-| 2. Build the task | **next, on the training PC** |
+| 2. Build the task | start states written and made (2026-12-30). **Next: the reward, the sampler and the 10 Hz action** |
 | 3 to 7 | not started |
 
 ## Context
 
 **Goal.** Train the cap-to-cup policy the way the papers do, on one RTX 5090, then run it on the real SO-101, learning system identification (sysid) along the way.
 
-**Why change.** The old teacher scored 88/100 in sim with the steel mug, but it needed 15 hand-tuned reward terms, a penalty schedule and several failed runs, and with the new cup it is down to about half. The papers replace that with **good start states and one simple reward**. The old teacher stays as the score to beat and as a testing tool.
+**Why change.** The old teacher scored 88/100 in sim with the steel mug, but it needed 15 hand-tuned reward terms, a penalty schedule and several failed runs, and with the new cup it is down to about half. The papers replace that with **good start states and one simple reward**. The old teacher stays only as the score to beat: the new one starts from nothing, with no help from an old policy or from demonstrations.
 
 **The second problem.** Our camera student scores 27–30/100. SGS saw the same: on peg insertion the student got 55% from a teacher that sees object poses, and 98% from one that sees a point cloud and treats equivalent orientations alike. So we take the paper's teacher and student too.
 
@@ -71,7 +71,7 @@ Measured on 2026-12-30 with the identified servos.
 | Piece | OmniReset | SGS | Fast port |
 |---|---|---|---|
 | Varying the arm ±20% around its identified numbers | **used** (the identification itself follows Newton's SO-101 recipe) | builds on it | – |
-| Start-state families | **used** (four) | three of the four | **adds demonstrated** |
+| Start-state families | **used** (four) | three of the four | adds demonstrated: not used |
 | Reward | small distance rewards + success | **success only: used** | same as SGS |
 | Which start to pick | all equally often | **the ones at ~50% success: used** | **its settings: used** |
 | Teacher → camera student | sees object poses | **sees a point cloud: used** | – |
@@ -86,7 +86,7 @@ Measured on 2026-12-30 with the identified servos.
 
 Going home is no longer learned: a scripted move does it after the drop.
 
-**2. Start states, computed once offline.** 32,768 states, in five families:
+**2. Start states, computed once offline.** 32,768 states, in four equal families, made from the twin's geometry alone:
 
 | Family | Cap | Arm |
 |---|---|---|
@@ -94,10 +94,9 @@ Going home is no longer learned: a scripted move does it after the drop.
 | Held | in the gripper, in the air | random poses |
 | Near object | on the table | gripper around it, random offset and opening |
 | Anywhere | on the table, normal layouts | random poses, including the real rest pose |
-| **Demonstrated** (from the port) | moments along a full solution | same moment |
 
-- **First four:** sample arm joints, compute where the gripper is, and put the cap (and cup, for near goal) there. This avoids inverse kinematics, awkward on a 5-joint arm. Keep only states that stay put in the sim, with no overlap and no start that already counts as success.
-- **Demonstrated:** the port says pick-ups were "never" learned without these. The old teachers can record them in the twin: they still succeed about half the time with the cup, and only the successes are kept. **Only positions are used, never the actions.** For a new task, a few teleop episodes in the twin would do the same job. One run without this family will show whether we need it.
+- **How:** draw random joints, solve the shoulder for the height wanted, and put the cap (and cup, for near goal) where the fingers are; the 5-joint arm has no ordinary inverse kinematics. Hold the state still for 1 s and keep it only if nothing moved, nothing overlaps and it is not already solved, which is OmniReset's check.
+- **No demonstrations.** The port says pick-ups were "never" learned without them, for its nut on its budget. Ours start with the gripper closed on the cap, just above it and carrying it, which are the same moments. If pick-ups still stall in Phase 4, add a fifth family from a few teleop episodes in the twin (positions only).
 
 **3. The SGS sampler, with the port's settings.** It remembers how often each start ends in success and starts more often from those near 50%. Memory 16 episodes instead of 100, κ=3, T=1, 3% uniform, because on one GPU each state is visited only about 100–150 times in 12 h.
 
@@ -167,21 +166,22 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 
 ## Phase 2: build the paper task in mjlab (code can start during Phase 1)
 
-- **New `cap_to_mug_resets.py`** beside [cap_to_mug_mdp.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_mdp.py): the families, the check, the saved bank and the sampler. Ports UWLab's `beta_sampling_probs` and `reset_accumulator` (`thirdparty/uwlab`, `nist/mdp/events.py`, BSD-3, credited). Reuses `sample_layouts`, `GRASP_POINT`, `cap_in_mug`, `fingers_on_cap`, `mug_tipped` and `cap_lost`.
+- **Start states, done:** [cap_to_mug_resets.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_resets.py) has the four families and the check, and uses UWLab's `StateBuffer` straight from `thirdparty/uwlab`. [make_starts.py](thirdparty/mjlab/scripts/so101_twin/make_starts.py) makes the bank and a picture of each family, and drops arm poses that touch the arm's own base or the wall behind it, which the sim cannot see (the sysid recorder's check). Made in 7 min on the training PC: `/mnt/data/checkpoints/agent_101_mjlab/starts/red_cup.pt`, 8,192 of each family. Loaded again and held for 0.5 s, 99.8–99.9% of held, near and anywhere are still valid. In 13% of near goal a finger brushes the cup, which moves in only 0.3%. From near goal, opening the jaw alone solves 99%.
+- **The sampler, next:** UWLab's `SuccessMonitor`, used the same way, and its `beta_sampling_probs` and `reset_accumulator` ported (`nist/mdp/events.py`, BSD-3, credited), because that file needs Isaac Lab.
 - **New task `Mjlab-CapToMug-So101-Twin-Sgs`** in [cap_to_mug_cfgs.py](thirdparty/mjlab/src/mjlab/tasks/manipulation/config/so101/cap_to_mug_cfgs.py), built from `so101_cap_to_mug_points_env_cfg` with rewards, curriculum, terminations and resets replaced. 10 s episodes: the recorded ones average 5.4 s.
-- **`IntegratedJointPositionAction`:** take the start state's saved target (today it always resets to the rest pose, so a mid-task start would jerk away), and spread each 10 Hz step over three 30 Hz targets.
-- **Start states are generated only in the frozen twin.** The demonstrated ones are re-recorded there by the old teacher, because the old recordings have the steel mug and the old servos.
+- **`IntegratedJointPositionAction`:** starts from the state's saved servo targets (done); still to do, spread each 10 Hz step over three 30 Hz targets.
+- **Start states are generated only in the frozen twin.** If the twin changes, make them again.
 - **Look before training:** the user sees images of each family first.
 
 ## Phase 3: baseline and fast settings (short tests, no training)
 
-**Baseline.** Changing the twin makes old scores incomparable, so the old teachers, the existing students and pi0.5 are scored again on the 100 eval stages of the frozen twin. With the cup at 5 g, expect 51–55% from the old teachers.
+**Baseline.** The score to beat, with the cup at 5 g: 51–55% for the old teachers. The existing students and pi0.5 can be scored on the 100 eval stages of the frozen twin later; training does not need it.
 
 **Fast settings,** one measured change at a time, as the port did:
 
 1. **How many envs:** memory and steps/s at 4,096, 8,192, 12,288 and 16,384. The port gained 2.3× from more envs with shorter rollouts at the same update size.
 2. **Cheap physics that is still honest.** Candidates: fewer solver iterations, fewer substeps with softer contacts, simpler finger shapes, looking for contacts every fourth substep instead of every one (as UWLab does), a cap with more rotational inertia (not more weight).
-   - **The test:** the old teacher plays the same starts in cheap and accurate physics. Keep a setting only if the score stays within 10 points and nothing goes NaN. The port dropped a setting that turned 58% into 22%.
+   - **The test:** the saved start states in cheap and accurate physics. Keep a setting only if they stay valid, letting go over the cup solves the task as often, and nothing goes NaN. Stage A's first teacher then plays the same starts in both, and the score must stay within 10 points. The port dropped a setting that turned 58% into 22%.
    - Known limit: the twin goes NaN at 1/600 s with its current contacts, so coarser steps need the softer ones.
 3. **Where the time goes.** Only if learning takes more than 20% of it, switch on 16-bit networks, which rsl_rl already supports.
 
@@ -204,7 +204,7 @@ Stage D is what makes it ready for the real arm: stiffness, torque limit, dampin
 |---|---|---|
 | 300 updates (1–1.5 h) | near goal clearly rising | stop: bug in starts, success test or action |
 | 1,000 (3–5 h) | held rising | check the grasps in those states |
-| 3,000 (10–15 h) | picks up from the table | more demonstrated states; then a bigger rented GPU through `vast-train`, after the user confirms the price |
+| 3,000 (10–15 h) | picks up from the table | the teleop family above; then a bigger rented GPU through `vast-train`, after the user confirms the price |
 
 **Not tried, because the port found it hurt or did nothing:** distance shaping (made the policy timid), zero gravity first, copying the demonstrations' actions, low entropy from the start, large updates from the start.
 
@@ -241,14 +241,14 @@ Supervised runs from the web UI at 1 rad/s, then 20 trials with `./robot real-ev
 
 ## Verification
 
-- **Bank:** a test that reloads every state, runs it briefly and finds nothing moving, overlapping or already successful, plus a count per family. Demonstrated states are exempt from "nothing moving".
+- **Bank:** a test that reloads every state, runs it briefly and finds nothing moving, overlapping or already successful, plus a count per family.
 - **Action:** a held cap stays held for 1 s when the policy does nothing; three 30 Hz targets add up to one 10 Hz step.
 - **Sampler:** same probabilities as UWLab's function on the same inputs; success is credited to the right state.
 - **Short run** (64 envs, a few updates): no NaNs, and every reward term matches a hand calculation.
 - **Cheap vs accurate physics:** the same policy from the same starts in both, after stage A as well as in Phase 3.
 - **Sysid:** a recording made in the sim with known numbers is reproduced by the fit; `sysid-record` is rehearsed with `--sim mujoco`.
 - **Frozen twin:** `check_twin.py static` all `ok`, the recorded grasps still reproduced, and `bash sim/real2sim/live/run.sh test`.
-- **End to end:** the 100-stage score against the old teacher, `bc_dead3700` and pi0.5, all in the frozen twin, with `--compare`. Seeds 1000–1099 are never used for training or collection.
+- **End to end:** the 100-stage score against pi0.5 and the old teacher, in the frozen twin, with `--compare`. Seeds 1000–1099 are never used for training or collection.
 
 ## Not in this plan
 
