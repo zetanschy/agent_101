@@ -89,6 +89,7 @@ def cmd_sysid_plan(a) -> int:
     p = sysid.plan(a.ds, a.payload)
     for n, v in p["report"].items():
         _say(f"  {n:10s} {v['seconds']:5.1f} s   {v['table_mm']:4d} mm over the table   {v['base_mm']:4d} mm from the base   "
+             f"{v['wall_mm']:4d} mm from the wall   "
              f"up to {v['peak_deg_s']:3d} deg/s")
     out = _out(a.ds, "..", "sysid", "plan_payload.npz" if a.payload else "plan.npz")
     sysid.write_plan(out.resolve(), p)

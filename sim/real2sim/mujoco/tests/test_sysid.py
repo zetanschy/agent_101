@@ -31,7 +31,7 @@ def record(scene, servo, plan, only, hz=100):
 def test_the_motions_stay_clear_and_slow(plan):
     for name, r in plan["report"].items():
         if name not in ("approach", "return"):
-            assert r["table_mm"] >= 40 and r["base_mm"] >= 40, name
+            assert r["table_mm"] >= 40 and r["base_mm"] >= 40 and r["wall_mm"] >= 40, name
     arm = np.abs(np.diff(plan["goal"][:, :5], axis=0))
     smooth = plan["label"][1:] != plan["names"].tolist().index("steps")
     assert arm[smooth].max() * S.FPS <= S.V_MAX * 1.02 and arm.max() <= 8.0 + 1e-6
@@ -44,6 +44,12 @@ def test_a_motion_into_the_table_is_refused(monkeypatch):
     with pytest.raises(ValueError, match="down: .* from the table"):
         S.plan()
     assert real()
+
+
+def test_the_pose_that_hit_the_wall_is_refused(monkeypatch):
+    monkeypatch.setattr(S, "HOLDS", (*S.HOLDS[:3], (-60, -30, 0)))  # 2026-12-30: the wrist camera touched the wall
+    with pytest.raises(ValueError, match="loaded: .* from the wall"):
+        S.plan(payload_g=150.0)
 
 
 def test_the_batch_simulation_is_servo_fits(scene, servo):

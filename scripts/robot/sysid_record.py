@@ -27,7 +27,8 @@ import time
 import numpy as np
 
 MOTORS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
-DEVIATION, PATIENCE, HOT, NEAR_HOME = 12.0, 0.3, 60, 10.0  # deg, s, deg C, deg
+# 12 deg let the arm push on the wall for 5 s on 2026-12-30; free motion stayed under 5.4.
+DEVIATION, PATIENCE, HOT, NEAR_HOME = 9.0, 0.3, 60, 9.0  # deg, s, deg C, deg
 
 
 class Stop(Exception):

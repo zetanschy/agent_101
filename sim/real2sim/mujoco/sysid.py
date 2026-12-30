@@ -17,8 +17,9 @@ score on motions the fit never saw.
     loaded      HELD OUT: holds with a weighed object in the jaws (--payload)
 
 SAFETY. plan() plays every motion in the twin first and raises unless each one stays
-CLEAR_M away from the table and from the arm's own base, and LIMIT_DEG inside the joint
-limits. The way from the home pose and back is only held to the home pose's own clearance.
+CLEAR_M away from the table, from the arm's own base and from the wall behind it (WALL_Y),
+and LIMIT_DEG inside the joint limits. The way from the home pose and back is only held to
+the home pose's own clearance.
 The recorder refuses anything but a plan file, and stops when the arm leaves the twin's
 prediction.
 
@@ -50,10 +51,11 @@ FPS = 30
 BASE = np.array([0.0, -30.0, 0.0, 0.0, -88.0, 20.0])  # lerobot units (deg, gripper %)
 V_MAX = math.degrees(1.2)  # deg/s of every goal but the 8 deg steps
 CLEAR_M = 0.04
+WALL_Y = 0.105  # m behind the base's origin: measured, the wrist camera touched the wall there on 2026-12-30
 HAND = ("wrist", "gripper", "jaw", "klip_support", "kwc500")
 LIMIT_DEG = 5.0
 HELD_OUT = ("waypoints", "loaded")
-HOLDS = ((-30, 0, 0), (0, 0, 0), (25, -30, 0), (-60, -30, 0), (-30, 30, 30))  # lift, elbow, wrist flex
+HOLDS = ((-30, 0, 0), (0, 0, 0), (25, -30, 0), (-50, 0, 0), (-30, 30, 30))  # lift, elbow, wrist flex
 SUBSTEPS = 30  # dt 1/900 s, the RL twin's; arm only, no contacts
 
 
@@ -117,7 +119,7 @@ def motions(payload: bool = False) -> dict:
     multi = BASE + (multi - BASE) * np.clip(np.minimum(t, t[-1] - t) / 0.5, 0, 1)[:, None]
     way, at = [], BASE
     for _ in range(9):
-        q = np.array([*rng.uniform([-30, -60, -40, -40, -128], [30, 5, 25, 40, -48]), rng.uniform(5, 60)])
+        q = np.array([*rng.uniform([-30, -45, -20, -30, -128], [30, 5, 25, 40, -48]), rng.uniform(5, 60)])
         way += [_move(at, q, 55.0), _hold(q, 0.4)]
         at = q
     jaw = [np.repeat([40.0, 0.0, -15.0, 0.0], eight), 2.0 * slow, 1.5 * _chirp(6.0)]
@@ -189,8 +191,8 @@ class Sim:
 # --- the plan, checked in the twin ---------------------------------------------------------
 
 def _clearance(sim: Sim, q: np.ndarray) -> tuple:
-    """(to the table, to the arm's own base), m. The parts' bounding boxes over the table;
-    the hand's mesh points to the bounding boxes of the base and shoulder. Not
+    """(to the table, to the arm's own base, to the wall), m. The parts' bounding boxes over the
+    table and before the wall; the hand's mesh points to the bounding boxes of the base and shoulder. Not
     mj_geomDistance: it returned 0 for the wrist servo's mesh 25 cm above the table."""
     import mujoco
 
@@ -198,11 +200,13 @@ def _clearance(sim: Sim, q: np.ndarray) -> tuple:
     F.mdl.set_arm_state(sim.arm.b, d, q)
     mujoco.mj_kinematics(m, d)
     corners = np.array(np.meshgrid(*[[-1, 1]] * 3)).reshape(3, -1).T
-    low, hand, base = [], [], []
+    low, hand, base, back = [], [], [], []
     for g in np.flatnonzero(m.geom_group == 2):
         body, R, p = m.body(m.geom_bodyid[g]).name, d.geom_xmat[g].reshape(3, 3), d.geom_xpos[g]
         mid, half = m.geom_aabb[g, :3], m.geom_aabb[g, 3:]
         box = p + (mid + corners * half) @ R.T
+        if body not in ("world", "base", "shoulder"):
+            back.append(box[:, 1].max())
         if body in ("base", "shoulder"):
             base.append((R, p, mid, half))
         elif body in ("lower_arm", *HAND):
@@ -212,7 +216,7 @@ def _clearance(sim: Sim, q: np.ndarray) -> tuple:
             hand.append(box if k < 0 else p + m.mesh_vert[m.mesh_vertadr[k]:][: m.mesh_vertnum[k]][::9] @ R.T)
     P = np.concatenate(hand)
     out = [np.linalg.norm(np.maximum(np.abs((P - p) @ R - mid) - half, 0), axis=1).min() for R, p, mid, half in base]
-    return min(low), min(out)
+    return min(low), min(out), WALL_Y - max(back)
 
 
 def plan(ds: str | None = None, payload_g: float = 0.0, home=None) -> dict:
@@ -258,11 +262,12 @@ def plan(ds: str | None = None, payload_g: float = 0.0, home=None) -> dict:
         gaps = np.array([_clearance(sim, q[j]) for j in k[::2]]).min(0)
         speed = np.degrees(np.abs(np.gradient(q[k], axis=0) * FPS)).max() if len(k) > 1 else 0.0
         report[name] = {"seconds": round(len(k) / FPS, 1), "table_mm": round(gaps[0] * 1000), "base_mm": round(gaps[1] * 1000),
-                        "peak_deg_s": round(float(speed))}
+                        "wall_mm": round(gaps[2] * 1000), "peak_deg_s": round(float(speed))}
         by_home = name in ("approach", "return")
-        need = np.minimum(np.array(at_home) - 0.002, CLEAR_M) if by_home else np.full(2, CLEAR_M)
+        need = np.minimum(np.array(at_home) - (0.002, 0.002, 0.005), CLEAR_M) if by_home else np.full(3, CLEAR_M)
         if (gaps < need).any():
-            bad.append(f"{name}: {gaps[0] * 1000:.0f} mm from the table, {gaps[1] * 1000:.0f} mm from the base")
+            bad.append(f"{name}: {gaps[0] * 1000:.0f} mm from the table, {gaps[1] * 1000:.0f} mm from the base, "
+                       f"{gaps[2] * 1000:.0f} mm from the wall")
         if not by_home and ((inside[k, :5] < lim[:5, 0] + LIMIT_DEG) | (inside[k, :5] > lim[:5, 1] - LIMIT_DEG)).any():
             bad.append(f"{name}: within {LIMIT_DEG} deg of a joint limit")
     if bad:
