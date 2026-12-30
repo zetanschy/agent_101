@@ -8,6 +8,25 @@ cap into the red cup"): sim demos → real-arm DAgger/Sirius rounds → benchmar
 arm. [DAGGER.md](DAGGER.md) holds every command of those rounds as run; [README.md](README.md)
 covers setup, training and the openpi vs lerobot comparison.
 
+## Two PCs
+
+`nvidia-smi` tells which one you are on. They stay in step through git: push from one, pull on
+the other.
+
+| PC | GPU | Used for |
+|---|---|---|
+| **arm PC** | RTX 3060, 12 GB | everything that touches the arm: calibration (system identification), teleop, recording, DAgger, real-arm benchmarks |
+| **training PC** | RTX 5090, 32 GB; no arm or cameras | writing the code, RL and policy training |
+
+- **Calibration happens on the arm PC only.** Its results are two files in git, under
+  `sim/real2sim/config/`: `<dataset>.servo.json` (the servos) and `<dataset>.json` (the bench
+  and the objects). Commit and push them there, then pull them on the training PC.
+- **Calibrate before training.** A policy, and anything precomputed from the twin, belongs to the
+  calibration it was made with. Don't start a long run on a twin that is about to change.
+- **On the training PC:** `/home` is nearly full, so datasets, checkpoints and logs go under
+  `/mnt/data/checkpoints/agent_101_mjlab`. The login is shared: before stopping a GPU job, find out
+  who started it and ask.
+
 ## How the repo is driven
 
 Everything goes through `./robot <verb>` (bash). It assembles flags from `.env` and runs the
@@ -107,6 +126,13 @@ the action term applies them as `OnlineGoals` does. The values come from `twin.s
 - play (`eval_teacher.py`, `collect.py`) uses the identified 1.0.
 
 Teacher 2800 was trained before this: 92/100 without the delay, 61/100 with it.
+
+**Arm speed:** the action now holds the arm to 1 rad/s (`MAX_ARM_SPEED`), the operator's own
+speed. The teacher scores below were measured before that, at up to 3 rad/s: to compare with
+them, use mjlab `7712cbc`.
+
+`Mjlab-CapToMug-So101-Twin-Points` is the same task with an actor that sees the cap and the mug
+as points instead of poses.
 
 The current task is the **state teacher**: its actor and critic see privileged sim state,
 including finger-cap contact sensors. A two-camera student is distilled from it (see
@@ -302,15 +328,15 @@ running `sim/real2sim/run.sh test`. The system Python's MuJoCo 3.6 is too new fo
 - **Ports:** 8001 and 8002 are held by Omniverse Nucleus (`omni-thumbnails`). Set
   `OPENPI_WEBUI_PORT=8010` (or 8011) for openpi-webui, real-eval and dagger.
 - **ROS `PYTHONPATH` breaks `uv`/`uvx`.** Prefix them with `env -u PYTHONPATH`.
-- **The GPU is a 12 GB RTX 3060.** A loaded web UI holds about 7.9 GB and the follower's serial
+- **The arm PC's GPU has 12 GB.** A loaded web UI holds about 7.9 GB and the follower's serial
   port, so stop it before `dagger`/`sim-eval`. If inference is slow, check `nvidia-smi` for
   other projects' jobs and ask before killing them.
 - **Hugging Face namespaces:** datasets built here land under `soarm101/` (`HF_USER`);
   `./robot data upload` pushes them to the login namespace `zetanschy/`. Rollouts keep the name
   passed to `--dataset`.
 - **`outputs/` is partly root-owned** (the containers run as root).
-- **Training is not launched locally.** Hand over the command. Long runs happen on the user's
-  RTX 5090 PC (push the repo and the dataset, give the commands) or on Vast.ai through the
+- **Don't launch training yourself: hand over the command.** Long runs happen on the training
+  PC (push the repo and the dataset, give the commands) or on Vast.ai through the
   `vast-train` skill (search, confirm with the user, then launch).
 - **Git:** commit with the configured identity, `zetanschy <janssv.200604@gmail.com>`, never
   the session email. The training PC clones `main`, so push before handing over commands.
