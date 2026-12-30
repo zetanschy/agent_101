@@ -45,8 +45,9 @@ it before touching the RL task, and update its status table when a phase ends.
 - **From the fast port** (`metamorphysics/mmp_sgs_uwlab`, SGS on one RTX 5090): its sampler
   settings, and cheap physics first, accurate physics after. Our own fast simulator comes only
   after the first run.
-- **From nothing:** no old policy and no demonstrations help the training. The start states come
-  from the twin's geometry alone (`cap_to_mug_resets.py`, `scripts/so101_twin/make_starts.py`).
+- **From nothing:** no old policy and no person's demonstrations help the training. The start
+  states come from the twin's geometry and from a script that does the task, which gives only
+  positions, never actions (`cap_to_mug_resets.py`, `scripts/so101_twin/make_starts.py`).
 - **Order:** identify the servos and measure the objects → freeze the twin → start states → teacher
   → camera student → real arm. No long run starts before the twin is frozen.
 - **Don't add shaping rewards** (reach, grasp, lift). If learning stalls, look at the start states

@@ -21,7 +21,8 @@ What we are about to try, why, and what each phase must reach before the next on
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4 to 7 | not started |
+| 4. Train the teacher | **stage A running** (`stageA3`, from scratch). At update 300 it wins 75% from the arm at rest and 66% from anywhere, in fast physics. Two runs before it never learned to pick up: see *What the first runs taught*, below |
+| 5 to 7 | not started |
 
 ## Context
 
@@ -72,7 +73,7 @@ Measured on 2026-12-30 with the identified servos.
 | Piece | OmniReset | SGS | Fast port |
 |---|---|---|---|
 | Varying the arm ±20% around its identified numbers | **used** (the identification itself follows Newton's SO-101 recipe) | builds on it | – |
-| Start-state families | **used** (four) | three of the four | adds demonstrated: not used |
+| Start-state families | **used** (four) | three of the four | **adds scripted ones: used** since the second run |
 | Reward | small distance rewards + success | **success only: used** | same as SGS |
 | Which start to pick | all equally often | **the ones at ~50% success: used** | **its settings: used** |
 | Teacher → camera student | sees object poses | **sees a point cloud: used** | – |
@@ -87,17 +88,18 @@ Measured on 2026-12-30 with the identified servos.
 
 Going home is no longer learned: a scripted move does it after the drop.
 
-**2. Start states, computed once offline.** 32,768 states, in four equal families, made from the twin's geometry alone:
+**2. Start states, computed once offline.** 32,768 states, in five equal families, made from the twin's geometry and a script:
 
 | Family | Cap | Arm |
 |---|---|---|
 | Near goal | over the cup, from 2 cm below the rim to 3 cm above it | gripper closed on it: open, it would touch the cup |
 | Held | in the gripper, in the air | random poses |
-| Near object | on the table | gripper around it, random offset and opening |
+| Near object | on the table | a quarter closed on it; the rest open, spread evenly from around it to about 12 cm away |
 | Anywhere | on the table, normal layouts | random poses, including the real rest pose |
+| Scripted | moments of a script's successful runs | the same moment, every phase as likely |
 
 - **How:** draw random joints, solve the shoulder for the height wanted, and put the cap (and cup, for near goal) where the fingers are; the 5-joint arm has no ordinary inverse kinematics. Hold the state still for 1 s and keep it only if nothing moved, nothing overlaps and it is not already solved, which is OmniReset's check.
-- **No demonstrations.** The port says pick-ups were "never" learned without them, for its nut on its budget. Ours start with the gripper closed on the cap, just above it and carrying it, which are the same moments. If pick-ups still stall in Phase 4, add a fifth family from a few teleop episodes in the twin (positions only).
+- **No old policy and no person's demonstrations, but a script.** The first run (stage A, 2026-12-30, 421 updates) had only the first four families. It solved nearly every start with the cap already gripped (94–99%) and almost none where it had to pick it up (2% with the gripper open, 0% from anywhere): 69% within 1 cm of the grasp, 16% at 1.5–2 cm, 0% beyond 3 cm, the same at updates 200 and 300. Only 1% of the bank was within 2 cm with the gripper open. So **near** is now spread evenly by distance, and a fifth family, **scripted**, takes moments of a script that does the task (over the cap, down, close, carry, let go), every phase as likely. The port says pick-ups were "never" learned without this. Only positions are used, never the script's actions.
 
 **3. The SGS sampler, with the port's settings.** It remembers how often each start ends in success and starts more often from those near 50%. Memory 16 episodes instead of 100, κ=3, T=1, 3% uniform, because on one GPU each state is visited only about 100–150 times in 12 h.
 
@@ -214,7 +216,7 @@ Known gap: grasp 0 A. At 1/1800 s the GPU lifts it 98% of the time; more solver 
 | C | accurate twin | low, 1e-3 | about 500 updates |
 | D | accurate twin, varied per episode around the measured values | low, 1e-3 | about 1,000 updates (3–5 h) |
 
-All stages use 131K steps per update, action noise kept between 0.1 and 10, and the paper's network and learning rate (512-256-128-64, 1e-4). The port's fifth stage is skipped: it took 37% of the time for no clear gain.
+All stages use 131K steps per update, action noise kept between 0.1 and 2 (the arm's speed limit), and the paper's network and learning rate (512-256-128-64, 1e-4). The port's fifth stage is skipped: it took 37% of the time for no clear gain.
 
 Stage D is what makes it ready for the real arm: stiffness, torque limit, damping, friction, masses and joint offset vary, using mjlab's `envs/mdp/dr` functions. Ranges start from [live/dr.py](sim/real2sim/live/dr.py) and shrink where Phase 1 measured the value. The two unknown weights get their full range: cup 5–18 g, cap 1.5–3 g. OmniReset uses ±20% around its identified arm.
 
@@ -224,7 +226,17 @@ Stage D is what makes it ready for the real arm: stiffness, torque limit, dampin
 |---|---|---|
 | 300 updates (1–1.5 h) | near goal clearly rising | stop: bug in starts, success test or action |
 | 1,000 (3–5 h) | held rising | check the grasps in those states |
-| 3,000 (10–15 h) | picks up from the table | the teleop family above; then a bigger rented GPU through `vast-train`, after the user confirms the price |
+| 3,000 (10–15 h) | picks up from the table | more scripted starts; then a bigger rented GPU through `vast-train`, after the user confirms the price |
+
+**What the first runs taught** (2026-12-30, the same 2,246 starts with the cap on the table and the gripper open, 0–7 cm away)
+
+| Run | What changed | Won at update 300 |
+|---|---|---|
+| `stageA` | four families of starts, the old task's action unit | 3.5% |
+| `stageA2` | even spread by distance and scripted starts | 4.4% (the same at 600) |
+| `stageA3` | an action of 1 turns a joint 0.05 rad per decision, not 0.15; noise at most 2 | **82%** |
+
+The action unit was the blocker. The arm's speed limit cut an action at 0.67, so the starting noise of 1 ran half the joints at full speed, and with nothing to hold it back the noise grew to 5. Copying a paper's noise settings means matching its action unit too. `stageA3` also has the new starts, so how much they add on their own was not tested.
 
 **Not tried, because the port found it hurt or did nothing:** distance shaping (made the policy timid), zero gravity first, copying the demonstrations' actions, low entropy from the start, large updates from the start.
 
