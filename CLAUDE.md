@@ -142,7 +142,9 @@ The cap-to-mug task as an RL environment, `Mjlab-CapToMug-So101-Twin`, in the mj
 - 20 solver iterations;
 - `nconmax` 96, `njmax` 1500.
 
-1/600 s and coarser go NaN with the twin's contacts.
+1/600 s is as stable since the cap and the mug rest on a plane in the table's top face
+(`twin._plane_under_objects`: mujoco_warp gives a cylinder on a box a single contact, and it went
+NaN); only `Mjlab-CapToMug-So101-Twin-Sgs-Fast` uses it. 1/450 s goes NaN.
 
 **Servo dead time and slew.** These live in the live twin's control path, not in the MjSpec, so
 the action term applies them as `OnlineGoals` does. The values come from `twin.servo_goal_path()`

@@ -20,7 +20,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | 0. Get ready: both repos in step | done |
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
-| 3. Baseline and fast settings | **next**; needs the whole GPU |
+| 3. Baseline and fast settings | done (2026-12-30), except the memory and speed of a training run with 8,192 envs or more: **needs the whole GPU** |
 | 4 to 7 | not started |
 
 ## Context
@@ -46,7 +46,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | **First gain only** | **14–21 h** |
 | First gain + cheap physics in stage A, if it runs 2× faster | 9–14 h |
 
-Based on 12–18 s per update of 131K steps, worked out from the old task's measured speed. **First measurement of the new task: 23 s** (2,048 envs, random actions, simulation only), which would make the 14–21 h about 28 h. More envs should help. The real-arm variation (stage D) adds 3–5 h. The new task's speed is measured in Phase 3. Nut threading is harder than ours, so we may need fewer updates. Memory: 4,096 envs use about 12 of 32 GB, so 8,192 should fit when nothing else uses the GPU.
+**Measured on the new task (2026-12-30), per update of 131K steps, learning included:** 10.8 s with fast physics and 15.1 s with accurate physics, at 4,096 envs in the 10 GB that were free. That makes the 3,000 + 1,250 updates about 14 h. With 8,192 envs the simulation alone drops from 9.2 to 5.8 s (fast) and from 12.7 to 8.5 s (accurate), so expect about 10 h; that needs the whole GPU and is not measured yet. Stage D adds 3–4 h. Nut threading is harder than ours, so we may need fewer updates.
 
 ## What the twin says about the new cup
 
@@ -63,7 +63,7 @@ Measured on 2026-12-30 with the identified servos.
 - **The fingers do not fit inside once they open.** Opened 15 mm wider than the cap, they touch the cup unless the cap's centre is at least 5–20 mm above the rim. Closed on the cap they fit to about 2 cm below it. The old teachers let go near the mug's floor; here the cap must be let go at the rim.
 - **Dropping it from there is forgiving:** let go 5–30 mm above the rim and up to 25 mm off centre, the cap lands inside at least 92% of the time. At 30 mm off, 17–50%.
 - **The thin wall holds in the simulator:** a cap thrown at it from outside at up to 2 m/s never went through, and the cup stands still when nothing touches it.
-- **Known flaw, not from the cup:** the physics blows up about once per 24,000 steps (1% of 10 s episodes; once per 30,000 with the steel mug) and that episode restarts. Look for the cause in Phase 3, before the long run.
+- **The blow-ups, solved in Phase 3** (they were not the cup's fault): the GPU engine makes one contact between a round object and the table's box, where MuJoCo makes up to 5. Caps at rest wobbled, and a cap on its edge could get a sideways push and turn the step into NaN. In mjlab the cap and the cup now rest on a plane in the table's top face; the arm keeps the box. Blow-ups went from 1 in 15,000 decisions to about 1 in 500,000. The live twin runs on MuJoCo's own engine and never had this.
 
 ## The method, applied to our task
 
@@ -179,19 +179,37 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 
 **Baseline.** The score to beat, with the cup at 5 g: 51–55% for the old teachers. The existing students and pi0.5 can be scored on the 100 eval stages of the frozen twin later; training does not need it.
 
+**Blow-ups, done** (2026-12-30): see above. On the fixed table the old teachers score 56% and 54% of 300 layouts (55% and 51% before, within noise), so the score to beat stands. The six recorded grasps, each in 256 copies with the cap shifted ~1 mm:
+
+| Engine and step | Lifted, episodes 0 A / 1 A, B, C / 2 A, B |
+|---|---|
+| MuJoCo, 1/1800 s (the live twin) | 100 / 100, 100, 100 / 100, 100% |
+| MuJoCo, 1/900 s (the training step) | 97 / 100, 100, 100 / 86, 86% |
+| GPU, 1/900 s, old table | 100 / 100, 78, 52 / 100, 94%, half of episode 1 NaN |
+| GPU, 1/900 s, fixed table | 65 / 100, 100, 100 / 100, 94% |
+
+Known gap: grasp 0 A. At 1/1800 s the GPU lifts it 98% of the time; more solver iterations do not help.
+
 **Fast settings,** one measured change at a time, as the port did:
 
-1. **How many envs:** memory and steps/s at 4,096, 8,192, 12,288 and 16,384. The port gained 2.3× from more envs with shorter rollouts at the same update size.
-2. **Cheap physics that is still honest.** Candidates: fewer solver iterations, fewer substeps with softer contacts, simpler finger shapes, looking for contacts every fourth substep instead of every one (as UWLab does), a cap with more rotational inertia (not more weight).
-   - **The test:** the saved start states in cheap and accurate physics. Keep a setting only if they stay valid, letting go over the cup solves the task as often, and nothing goes NaN. Stage A's first teacher then plays the same starts in both, and the score must stay within 10 points. The port dropped a setting that turned 58% into 22%.
-   - Known limit: the twin goes NaN at 1/600 s with its current contacts, so coarser steps need the softer ones.
-3. **Where the time goes.** Only if learning takes more than 20% of it, switch on 16-bit networks, which rsl_rl already supports.
+1. **How many envs:** 2,048 envs give 6,100 decisions/s, 4,096 give 10,400, 8,192 give 15,400 (accurate physics). The task keeps 1/2 of the contacts and 2/3 of the constraint rows it reserved before, so 8,192 envs take about 10 GB instead of 19. To try when the GPU is free: 16,384.
+2. **Cheap physics: 20 substeps instead of 30,** 1.4× as fast, in `Mjlab-CapToMug-So101-Twin-Sgs-Fast`. Once the cap and the cup rest on the plane, 1/600 s is as stable as 1/900 s.
+
+   | Test | 30 substeps | 20 substeps |
+   |---|---|---|
+   | Recorded grasps lifted, average of six | 93% | 94% |
+   | Old teachers (3 rad/s, 1 rad/s), 300 layouts | 56%, 54% | 51%, 54% |
+   | From over the cup, opening the jaw alone solves / tips the cup | 99% / 0% | 97% / 3% |
+   | Start states still valid | 91% over the cup, 99.9% the rest | 91%, 99.7% |
+
+   Rejected: 15 substeps and 10 solver iterations (2–5% of some grasps go NaN). No gain: another broadphase, fewer collision iterations, no islands.
+3. **Where the time goes:** 95% of a simulation step is physics, and learning is about 11% of an update, so 16-bit networks are not needed.
 
 ## Phase 4: train the teacher in stages (the user launches; Claude hands over the commands)
 
 | Stage | Physics | Exploration (entropy) | Ends when |
 |---|---|---|---|
-| A | cheap | high, 6e-3 | the hardest original family reaches 70% |
+| A | cheap (`-Sgs-Fast`) | high, 6e-3 | the hardest original family reaches 70% |
 | B | accurate twin | high, 6e-3 | about 750 updates |
 | C | accurate twin | low, 1e-3 | about 500 updates |
 | D | accurate twin, varied per episode around the measured values | low, 1e-3 | about 1,000 updates (3–5 h) |
