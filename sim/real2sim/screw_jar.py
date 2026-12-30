@@ -9,6 +9,13 @@ FRAMES. Both parts have +z up when the jar stands closed on the table.
     lid   origin at the centre of its MOUTH (as objects.cap_mesh), +z to the closed top.
 The thread is right-handed and single-start: a crest climbs `pitch` per 360 deg of +angle.
 
+CONTACT. MuJoCo and mujoco_warp collide a mesh as its convex hull, which has no thread, so
+the meshes are the visuals and contact_geoms() is what touches: solid cylinders for the jar,
+a ring of boxes and a disk for the lid, a chain of capsules along each ridge. The capsules
+are sized for the meshes' ridge overlap (0.5 mm) and axial play (0.8 mm).
+shortcut: the jar's cavity is filled, so nothing goes inside it; use a ring of boxes, as the
+mug does, if a finger ever has to.
+
     python -m real2sim.screw_jar [--out DIR]      # jar.obj/.stl, lid.obj/.stl, metres
 """
 
@@ -32,6 +39,7 @@ JAR = {
     # shortcut: one ridge height all round. The video gives full height at 200-320 deg, about 75 %
     # at 330-35 deg on the lower pass, and cannot tell at 35-76 deg; vary it if screwing looks off.
     "ridge": 0.0025, "flank": 0.0008,  # video: base width, and the width of each sloped side
+    "mass": 0.0125,  # ASSUMED: the mesh's volume in PP (0.9 g/cm3), an empty jar. Weigh it
 }
 LID = {
     "diameter": 0.0395,  # calipers
@@ -43,7 +51,11 @@ LID = {
     "edge": 0.0005,  # assumed
     "thread_z": 0.0046, "start": -315.0, "end": 443.0,  # video; only half of the inside was filmed
     "ridge": 0.0024, "flank": 0.001,  # video
+    "mass": 0.005,  # ASSUMED, as the jar's
 }
+COLOR = (0.89, 0.82, 0.56, 1.0)  # both parts, from the brighter frames
+# contact capsules: radii whose ridges meet at the meshes' play, and the chain's segments per turn
+JAR_BEAD, LID_BEAD, PER_TURN, LID_WALLS = 0.00115, 0.00095, 24, 24
 
 
 def _smooth(x):
@@ -80,6 +92,62 @@ def lid_on_jar(turns: float) -> tuple[float, float]:
     z = JAR["height"] - LID["liner"]
     yaw = 2 * np.pi * ((z + LID["thread_z"] - JAR["thread_z"]) / PITCH - 0.5)
     return z + PITCH * turns, yaw + 2 * np.pi * turns
+
+
+def turns_open(pos, quat, jar_pos, jar_quat) -> float | None:
+    """How many turns the lid is from closed (0 = on the rim), or None when it is not on the
+    thread: off the axis by over 1.5 mm, tipped by over 6 deg, or above the first ridge."""
+    from .transforms import quat_to_mat
+
+    Rj = quat_to_mat(jar_quat)
+    p = Rj.T @ (np.asarray(pos, float) - np.asarray(jar_pos, float))
+    turns = float((p[2] - lid_on_jar(0.0)[0]) / PITCH)
+    up = float((Rj.T @ quat_to_mat(quat))[2, 2])
+    return turns if np.hypot(p[0], p[1]) < 0.0015 and up > np.cos(np.radians(6)) and -0.2 < turns < 2.3 else None
+
+
+def _bead(d: dict, r: float, sink: float) -> list:
+    """[(p0, p1)] segments of the ridge's centre line at radius r; its two ends sink by
+    `sink` into the wall over the ridge's own taper."""
+    t = np.linspace(d["start"], d["end"], round((d["end"] - d["start"]) / 360 * PER_TURN) + 1)
+    rr = r + sink * (1 - _smooth((t - d["start"]) / 22.0) * _smooth((d["end"] - t) / 22.0))
+    a = np.radians(t)
+    p = np.stack([rr * np.cos(a), rr * np.sin(a), d["thread_z"] + PITCH * t / 360], 1)
+    mid = (t[1:] + t[:-1]) / 2
+    return [(p[i], p[i + 1]) for i in range(len(mid)) if "notch" not in d or abs(mid[i] - d["notch"]) > 7]
+
+
+def contact_geoms(part: str) -> list[dict]:
+    """[{name, type, size, pos, quat | fromto}] of 'jar' or 'lid', in the part's frame."""
+    q0, out = (1.0, 0.0, 0.0, 0.0), []
+
+    def add(name, type_, size, pos=(0.0, 0.0, 0.0), quat=q0, fromto=None):
+        out.append({"name": f"{part}_{name}", "type": type_, "size": size,
+                    **({"fromto": fromto} if fromto else {"pos": pos, "quat": quat})})
+
+    if part == "jar":
+        s, H, n, b = JAR["shoulder"], JAR["height"], JAR["neck"] / 2, JAR["bore"] / 2
+        add("body", "cylinder", (JAR["diameter"] / 2, s / 2, 0.0), (0.0, 0.0, s / 2))
+        # The rim's top is 8 spheres: mujoco_warp finds no contact between two coaxial flat
+        # cylinders, and the closed lid would sink through the rim.
+        e = (n - b) / 2
+        add("neck", "cylinder", (n, (H - e / 2 - s) / 2, 0.0), (0.0, 0.0, (H - e / 2 + s) / 2))
+        for i in range(8):
+            a = 2 * np.pi * i / 8
+            add(f"rim{i}", "sphere", (e, 0.0, 0.0), ((n - e) * np.cos(a), (n - e) * np.sin(a), H - e))
+        beads, rad = _bead(JAR, JAR["crest"] / 2 - JAR_BEAD, (JAR["neck"] - JAR["crest"]) / 2), JAR_BEAD
+    else:
+        Ro, Ri, H, d = LID["diameter"] / 2, LID["bore"] / 2, LID["height"], LID["liner"]
+        add("top", "cylinder", (LID["top_diameter"] / 2, (H - d) / 2, 0.0), (0.0, 0.0, (H + d) / 2))
+        w, half = Ro - Ri, Ro * np.tan(np.pi / LID_WALLS)  # outer corners meet: no gap for a finger
+        for i in range(LID_WALLS):
+            a = 2 * np.pi * (i + 0.5) / LID_WALLS
+            add(f"wall{i:02d}", "box", (w / 2, half, d / 2), ((Ri + w / 2) * np.cos(a), (Ri + w / 2) * np.sin(a), d / 2),
+                (np.cos(a / 2), 0.0, 0.0, np.sin(a / 2)))
+        beads, rad = _bead(LID, LID["crest"] / 2 + LID_BEAD, (LID["bore"] - LID["crest"]) / 2), LID_BEAD
+    for i, (p, q) in enumerate(beads):
+        add(f"ridge{i:02d}", "capsule", (rad, 0.0, 0.0), fromto=[*map(float, p), *map(float, q)])
+    return out
 
 
 def _corner(r, z, e, dr, dz, n=5):

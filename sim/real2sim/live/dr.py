@@ -165,12 +165,12 @@ class Applier:
         for nm, i in geoms.items():
             if m.geom_contype[i] == 0 and m.geom_conaffinity[i] == 0:
                 continue  # visual only
-            k = ("finger" if i in fingers or "_finger" in nm else "cap" if nm.startswith("cap")
+            k = ("finger" if i in fingers or "_finger" in nm else "cap" if nm.startswith(("cap", "jar", "lid"))  # the screw jar: as the cap, PP
                  else "mug" if nm.startswith("mug") else "mat" if nm == "table" else None)
             if k:
                 by_mat[k].append(i)
         self.contacts = by_mat
-        self.bodies = {"cap": [o["body"] for o in b.objects if o["kind"] == "cap" and "body" in o],
+        self.bodies = {"cap": [o["body"] for o in b.objects if o["kind"] in ("cap", "lid") and "body" in o],
                        "mug": [o["body"] for o in b.objects if o["kind"] == "mug" and "body" in o]}
         self.nom = {
             "light_diffuse": m.light_diffuse.copy(), "light_dir": m.light_dir.copy(),

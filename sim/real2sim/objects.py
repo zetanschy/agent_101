@@ -182,6 +182,10 @@ def episode_objects(scene, episode: int) -> list[dict]:
         o = ep["organizer"]
         out.append({"name": "organizer", "kind": "organizer", "pos": np.array([*o["xy"], scene.table_z()]),
                     "quat": axis_angle_quat([0, 0, 1], np.radians(o["yaw_deg"]))})
+    for name in ("jar", "lid"):  # live 'screw_jar' layouts only; both closed end up (screw_jar.py)
+        if name in ep:
+            out.append({"name": name, "kind": name, "pos": np.array([*ep[name]["xy"], scene.table_z()]),
+                        "quat": axis_angle_quat([0, 0, 1], np.radians(ep[name]["yaw_deg"]))})
     return out
 
 

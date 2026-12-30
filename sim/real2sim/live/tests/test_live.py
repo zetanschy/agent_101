@@ -163,3 +163,92 @@ def test_cap_dropped_into_a_compartment_is_reported_there(sc):
         assert st["caps_cell"] == [(r, c)]
         assert abs(d.xpos[cap["body"]][2] - (p0[2] + O["floor"])) < 2e-3  # on the compartment floor
         assert np.linalg.norm(d.xpos[org["body"]] - p0) < 1e-3 and st["organizer_up_z"] > 0.999
+
+
+def screw_rig(substeps=60, yaw=0.0, push=2.0):
+    """The jar and the lid as the twin builds them, the lid on a compliant wrist: springs
+    sideways and in tilt, a push down, a twist at up to 1 turn/s."""
+    import mujoco
+
+    from real2sim import screw_jar as sj
+    from real2sim.mujoco import model as mdl
+
+    phys = mdl.Physics(substeps=substeps)
+    spec = mujoco.MjSpec()
+    o = spec.option
+    o.timestep, o.impratio, o.iterations, o.cone = phys.dt, phys.impratio, phys.iterations, mujoco.mjtCone.mjCONE_ELLIPTIC
+    o.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
+    bodies = {"jar": spec.worldbody.add_body(name="jar"), "lid": spec.worldbody.add_body(name="lid", gravcomp=1.0)}
+    for part, b in bodies.items():
+        for g in sj.contact_geoms(part):
+            kw = {k: list(g[k]) for k in ("pos", "quat", "fromto") if k in g}
+            mdl._contact(b.add_geom(name=g["name"], type=getattr(mujoco.mjtGeom, f"mjGEOM_{g['type'].upper()}"),
+                                    size=list(g["size"]), mass=0, **kw), phys, "jar", mdl.Perturbation())
+    lid = bodies["lid"]
+    mdl._set_inertial(lid, 0.3, [0, 0, 0.02], np.diag([2e-4, 2e-4, 1e-4]))  # with the hand that holds it
+    S, H = mujoco.mjtJoint.mjJNT_SLIDE, mujoco.mjtJoint.mjJNT_HINGE
+    for n, t, ax, k, c in (("x", S, (1, 0, 0), 1000.0, 20.0), ("y", S, (0, 1, 0), 1000.0, 20.0), ("z", S, (0, 0, 1), 0.0, 10.0),
+                           ("rx", H, (1, 0, 0), 1.0, 0.02), ("ry", H, (0, 1, 0), 1.0, 0.02), ("rz", H, (0, 0, 1), 0.0, 0.0)):
+        j = lid.add_joint(name=n, type=t, axis=list(ax))
+        j.stiffness, j.damping = [k, 0.0, 0.0], [c, 0.0, 0.0]
+    a = spec.add_actuator(name="push", target="z", trntype=mujoco.mjtTrn.mjTRN_JOINT)
+    a.gainprm[0] = 1.0
+    a = spec.add_actuator(name="twist", target="rz", trntype=mujoco.mjtTrn.mjTRN_JOINT)
+    a.gainprm[0], a.biastype, a.biasprm[2] = 0.05, mujoco.mjtBias.mjBIAS_AFFINE, -0.05
+    m = spec.compile()
+    d = mujoco.MjData(m)
+    d.qpos[2], d.qpos[5] = sj.lid_on_jar(0.0)[0] + 0.0085, yaw  # just above the thread
+    d.ctrl[:] = [-push, -2 * np.pi]
+    return m, d
+
+
+@pytest.mark.parametrize("substeps", [60, 30])  # the live twin's step and the RL task's
+def test_the_lid_screws_onto_the_jar_by_force(substeps):
+    import mujoco
+
+    from real2sim import screw_jar as sj
+
+    z0 = sj.lid_on_jar(0.0)[0]
+    for yaw in (-2.0, 0.5, 2.5):
+        m, d = screw_rig(substeps, yaw)
+        track = []
+        for _ in range(int(3.0 / m.opt.timestep)):
+            mujoco.mj_step(m, d)
+            track.append((d.qpos[5] / (2 * np.pi), d.qpos[2] - z0))
+        track = np.array(track)
+        assert abs(track[-1, 1]) < 1e-4, (yaw, track[-1])  # down on the rim
+        on = (track[:, 1] > 3e-4) & (track[:, 1] < 3.5e-3)
+        assert abs(np.polyfit(track[on, 0], track[on, 1], 1)[0] - sj.PITCH) < 1e-4  # one pitch per turn
+        d.ctrl[:] = [8.0, 0.0]  # pulled at 8 N without turning: the thread holds
+        for _ in range(int(0.3 / m.opt.timestep)):
+            mujoco.mj_step(m, d)
+        assert d.qpos[2] - z0 < 9e-4
+
+
+def test_screw_jar_layout_in_the_live_twin(sc):
+    from real2sim import screw_jar as sj
+    from real2sim.live.engine_mujoco import MujocoEngine
+
+    rng = np.random.default_rng(1)
+    for _ in range(50):
+        L = layouts.parse("screw_jar", sc, rng)
+        assert np.linalg.norm(np.subtract(L["jar"]["xy"], L["lid"]["xy"])) >= layouts.JAR_LID_CLEARANCE - 1e-3
+        assert 0.13 < np.linalg.norm(L["lid"]["xy"]) < 0.29 and L["caps"] == [] and "mug" not in L
+    rest_q = sc.units().to_urdf(layouts.rest_state(sc))
+    eng = MujocoEngine(sc, cameras=(), look=False)
+    for k in range(2):  # the first reset builds the model, the second re-places the bodies in it
+        L = layouts.screw_jar(sc, rng)
+        eng.reset(L, rest_q)
+        st = eng.status()
+        assert st["turns_open"] is None and st["lid_up_z"] > 0.999 and st["finite"]
+        assert np.allclose(st["jar_xyz"][:2], L["jar"]["xy"], atol=2e-4) and np.allclose(st["lid_xyz"][:2], L["lid"]["xy"], atol=1e-3)
+        lid = eng.b.obj("lid")
+        z, yaw = sj.lid_on_jar(0.6)
+        yaw += np.radians(L["jar"]["yaw_deg"])
+        eng.d.qpos[lid["qadr"]:lid["qadr"] + 7] = [*L["jar"]["xy"], st["jar_xyz"][2] + z, np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+        eng.d.qvel[lid["dadr"]:lid["dadr"] + 6] = 0
+        for _ in range(30):
+            eng.command(rest_q)
+            eng.step()
+        assert 0.4 < eng.status()["turns_open"] < 0.65  # it rests on the thread, it does not slide down
+    eng.close()

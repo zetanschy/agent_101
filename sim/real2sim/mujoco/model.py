@@ -24,7 +24,9 @@ CONTENTS (every number below carries its provenance; the scene supplies the rest
     objects  objects.episode_objects: caps (primitive cylinder collision, hollow-cap
              visual mesh, inertia of the hollow cap) and the mug (floor cylinder + a
              ring of N wall boxes + handle capsules; mesh visuals; inertia of the
-             mesh). Free bodies, placed once, moved only by contact.
+             mesh). Free bodies, placed once, moved only by contact. The screw jar and its
+             lid (screw_jar.py) are capsule-chain threads under mesh visuals; the jar is a
+             mocap body, held to the table: one arm cannot hold it and turn the lid.
 
 CONTACT (Physics). A 2.5 g cap between PLA fingers is the hard case for MuJoCo's soft
 contacts: their stiffness is an ACCELERATION per metre of penetration, so the force
@@ -52,7 +54,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from .. import objects as objlib
-from .. import paths
+from .. import paths, screw_jar
 from ..camera import render_spec, to_mujoco
 from ..kinematics import GRASP_SITE_POS
 from ..transforms import mat_to_quat, quat_to_mat
@@ -83,6 +85,7 @@ MATERIALS = {
     "mat": (0.60, 0.001, 0.0),  # black glossy mat (vinyl/silicone) 0.4-0.9
     "mug": (0.30, 0.001, 0.0),  # enamel outside, polished stainless inside 0.2-0.4
     "organizer": (0.35, 0.001, 0.0),  # clear PP/PS moulding 0.3-0.4
+    "jar": (0.30, 0.001, 0.0),  # the screw jar and its lid: PP on PP, dry, 0.2-0.4
 }
 # The clear compartment organizer, built only for a layout with an "organizer" key (layouts
 # 'organizer'). Its frame: origin at the bottom centre, x along its length, +y toward its
@@ -465,8 +468,11 @@ def build(scene, episode: int | None = 0, servo: ServoModel | None = None, physi
     for ob in objs:
         b = m.body(ob["body_name"])
         ob["body"] = b.id
-        j = m.jnt_qposadr[m.body_jntadr[b.id]]
-        ob["qadr"], ob["dadr"] = int(j), int(m.jnt_dofadr[m.body_jntadr[b.id]])
+        if m.body_mocapid[b.id] >= 0:  # held to the table: no joint
+            ob["mocap"] = int(m.body_mocapid[b.id])
+        else:
+            j = m.jnt_qposadr[m.body_jntadr[b.id]]
+            ob["qadr"], ob["dadr"] = int(j), int(m.jnt_dofadr[m.body_jntadr[b.id]])
         ob["geoms"] = [g for g in range(m.ngeom) if m.geom_bodyid[g] == b.id and m.geom_contype[g]]
     fg = {k: [m.geom(n).id for n in v] for k, v in finger_geom_names.items()}
     arm_b = {m.body(n).id for n in ("shoulder", "upper_arm", "lower_arm", "wrist", "gripper", "jaw")}
@@ -601,6 +607,22 @@ def _add_objects(spec, scene, episode: int, phys: Physics, perturb: Perturbation
                 b.add_geom(name=f"organizer_{name}_visual", type=mujoco.mjtGeom.mjGEOM_BOX, size=list(h),
                            pos=list(p), quat=list(q), group=VISUAL_GROUP, contype=0, conaffinity=0, mass=0,
                            rgba=COLORS[col])
+        elif ob["kind"] in ("jar", "lid"):
+            nm = ob["name"]
+            pos[2] = float(top(*pos[:2]))
+            vis = (screw_jar.jar_mesh if nm == "jar" else screw_jar.lid_mesh)(180, 3e-4)
+            b = spec.worldbody.add_body(name=nm, pos=pos.tolist(), quat=quat.tolist(), mocap=nm == "jar")
+            if nm == "lid":
+                b.add_freejoint(name="lid_free")
+                _set_inertial(b, screw_jar.LID["mass"], *_mass_props(vis, screw_jar.LID["mass"]))
+            for g in screw_jar.contact_geoms(nm):
+                kw = {k: list(g[k]) for k in ("pos", "quat", "fromto") if k in g}
+                _contact(b.add_geom(name=g["name"], type=getattr(mujoco.mjtGeom, f"mjGEOM_{g['type'].upper()}"),
+                                    size=list(g["size"]), group=COLLISION_GROUP, contype=1, conaffinity=1, mass=0,
+                                    rgba=screw_jar.COLOR, **kw), phys, "jar", perturb)
+            _add_mesh(spec, f"{nm}_visual", vis.vertices, vis.faces)
+            b.add_geom(name=f"{nm}_visual", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"{nm}_visual", group=VISUAL_GROUP,
+                       contype=0, conaffinity=0, mass=0, rgba=screw_jar.COLOR)
         else:
             pos[:2] += np.asarray(perturb.mug_dxy, dtype=float)
             pos[2] = float(top(*pos[:2]))

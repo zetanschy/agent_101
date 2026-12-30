@@ -149,6 +149,7 @@ class MujocoEngine(Engine):
         self._caps = [o for o in b.objects if o["kind"] == "cap"]
         self._mug = next((o for o in b.objects if o["kind"] == "mug"), None)  # none in an organizer layout
         self._org = next((o for o in b.objects if o["kind"] == "organizer"), None)
+        self._jar = {o["kind"]: o["body"] for o in b.objects if o["kind"] in ("jar", "lid")}  # 'screw_jar' only
         if self.want_viewer:
             self._open_viewer()
 
@@ -185,7 +186,10 @@ class MujocoEngine(Engine):
         for o, ob in zip(b.objects, obs):
             pos, quat = np.array(ob["pos"], dtype=float), np.array(ob["quat"], dtype=float)
             pos[2] = float(mdl.table_top(sc, *pos[:2])) + (cap_h if ob["kind"] == "cap" and ob.get("up") == "open" else 0.0)
-            d.qpos[o["qadr"]:o["qadr"] + 3], d.qpos[o["qadr"] + 3:o["qadr"] + 7] = pos, quat
+            if "mocap" in o:
+                d.mocap_pos[o["mocap"]], d.mocap_quat[o["mocap"]] = pos, quat
+            else:
+                d.qpos[o["qadr"]:o["qadr"] + 3], d.qpos[o["qadr"] + 3:o["qadr"] + 7] = pos, quat
             o["pos0"], o["quat0"] = pos, quat
         self._settle(b, d, q0, settle_s)
 
@@ -326,6 +330,13 @@ class MujocoEngine(Engine):
                        organizer_up_z=round(up_z(d.xquat[self._org["body"]]), 4),
                        caps_cell=[organizer_cell(R.T @ (cap_centre(d.xpos[c["body"]], d.xquat[c["body"]],
                                                                    sc.cap_dims()) - op)) for c in self._caps])
+        if self._jar:  # turns_open: 0 = screwed down onto the rim, None = the lid is not on the thread
+            from ..screw_jar import turns_open
+
+            j, l = self._jar["jar"], self._jar["lid"]
+            t = turns_open(d.xpos[l], d.xquat[l], d.xpos[j], d.xquat[j])
+            out.update(jar_xyz=[round(float(v), 4) for v in d.xpos[j]], lid_xyz=[round(float(v), 4) for v in d.xpos[l]],
+                       lid_up_z=round(up_z(d.xquat[l]), 4), turns_open=None if t is None else round(t, 3))
         return out
 
     # --- viewer ------------------------------------------------------------------------

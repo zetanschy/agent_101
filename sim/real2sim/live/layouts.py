@@ -6,6 +6,8 @@
                  part of the mat -- what data collection varies between episodes
     organizer    the clear compartment organizer near where it sits on the bench, and one
                  cap beside it, always closed side up (cavity down); no mug (ORG_* below)
+    screw_jar    the cream jar, held to the table, and its lid beside it, closed side up
+                 (screw_jar.py); no cap, no mug (JAR_* below)
 
 A layout is {"caps": [{id, xy, yaw, up}], "mug": {xy, handle_yaw_deg}} in the URDF base
 frame, the same shape as an episode entry in the scene, so the engines place it with
@@ -41,6 +43,11 @@ REST_CLEARANCE = 0.07
 # and lies closed side up only, to keep the task about the prompt, not the grasp.
 ORG_POSE, ORG_DX, ORG_DY, ORG_DYAW = (-0.029, -0.311, 2.0), 0.06, 0.04, 20.0  # pose: its rim at 5 cm
 ORG_REACH, ORG_REST_CLEARANCE, ORG_CAP_CLEARANCE = 0.40, 0.015, 0.03
+# 'screw_jar': the jar near JAR_XY, turned any way (its thread starts anywhere), the lid in
+# LID_R of the base. Both stay where the fingers can point straight down at them: 0.06-0.30 m
+# from the base at the closed lid's height (kinematics, within 5 deg of vertical). The centres
+# keep JAR_LID_CLEARANCE, room for a finger beside the lid.
+JAR_XY, JAR_DXY, LID_R, JAR_LID_CLEARANCE = (0.0, -0.22), 0.03, (0.14, 0.28), 0.09
 
 
 def rest_state(scene) -> np.ndarray:
@@ -148,6 +155,21 @@ def organizer(scene, rng: np.random.Generator, cap_xy=None) -> dict:
     raise RuntimeError("could not place the organizer and a cap")
 
 
+def screw_jar(scene, rng: np.random.Generator) -> dict:
+    """The jar near JAR_XY and its lid beside it (see JAR_* above)."""
+    from .. import kinematics
+
+    rest_xy = np.asarray(kinematics.fingertips(scene.units().to_urdf(rest_state(scene)))["mid"][:2], dtype=float)
+    for _ in range(2000):
+        jar, lid = np.add(JAR_XY, rng.uniform(-JAR_DXY, JAR_DXY, 2)), _polar(rng, LID_R)
+        if np.linalg.norm(jar - lid) >= JAR_LID_CLEARANCE and min(
+                np.linalg.norm(p - rest_xy) for p in (jar, lid)) >= REST_CLEARANCE:
+            return {"kind": "screw_jar", "caps": [],
+                    **{k: {"xy": [round(float(v), 4) for v in p], "yaw_deg": round(float(rng.uniform(-180.0, 180.0)), 1)}
+                       for k, p in (("jar", jar), ("lid", lid))}}
+    raise RuntimeError("could not place the jar and its lid")
+
+
 def grasp_cap_xy(scene, q) -> list:
     """Where a closed-side-up cap stands for a recorded grasp at joints q (6 URDF radians,
     the jaw blocked on it) to hold it antipodally: model.grasp_placements' estimate."""
@@ -159,7 +181,7 @@ def grasp_cap_xy(scene, q) -> list:
 
 
 def parse(spec: str, scene, rng: np.random.Generator) -> dict:
-    """'real:N' | 'random' | 'random:K' | 'organizer'."""
+    """'real:N' | 'random' | 'random:K' | 'organizer' | 'screw_jar'."""
     kind, _, arg = spec.partition(":")
     if kind == "real":
         return real(scene, int(arg or scene.used_episodes()[0]))
@@ -167,7 +189,9 @@ def parse(spec: str, scene, rng: np.random.Generator) -> dict:
         return random(scene, rng, int(arg) if arg else None)
     if kind == "organizer":
         return organizer(scene, rng)
-    raise ValueError(f"layout {spec!r}: expected real:N, random[:K] or organizer")
+    if kind == "screw_jar":
+        return screw_jar(scene, rng)
+    raise ValueError(f"layout {spec!r}: expected real:N, random[:K], organizer or screw_jar")
 
 
 def scene_with_layout(scene, layout: dict):
@@ -178,7 +202,7 @@ def scene_with_layout(scene, layout: dict):
     data = copy.deepcopy(dict(scene))
     data["episodes"][str(LIVE_EPISODE)] = {
         "source": f"live layout {layout.get('kind', '?')}", "use": True, "length": 0, "picks": [],
-        **{k: copy.deepcopy(layout[k]) for k in ("caps", "mug", "organizer") if k in layout}}
+        **{k: copy.deepcopy(layout[k]) for k in ("caps", "mug", "organizer", "jar", "lid") if k in layout}}
     out = Scene(data, scene.ds, scene.layers, scene.origin)
     out.overrides = getattr(scene, "overrides", {})
     return out, LIVE_EPISODE

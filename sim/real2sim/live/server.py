@@ -1,6 +1,6 @@
 """The live sim, served on a Unix socket to the `real2sim` lerobot robot.
 
-    ./robot real2sim live serve --engine mujoco|isaac [--layout real:N|random[:K]|organizer]
+    ./robot real2sim live serve --engine mujoco|isaac [--layout real:N|random[:K]|organizer|screw_jar]
                                 [--clock auto|realtime|lockstep] [--start rest|recorded]
                                 [--viewer] [--autoreset S] [--seed S]
     ./robot real2sim live reset [--layout ...]   # new layout now (another terminal)
@@ -141,7 +141,8 @@ class Server:
         self._frames, self._frames_step = None, -1
         L = self.layout
         where = ([f"mug at {L['mug']['xy']}"] if "mug" in L else []) + (
-            [f"organizer at {L['organizer']['xy']} yaw {L['organizer']['yaw_deg']} deg"] if "organizer" in L else [])
+            [f"organizer at {L['organizer']['xy']} yaw {L['organizer']['yaw_deg']} deg"] if "organizer" in L else []) + [
+            f"{k} at {L[k]['xy']} yaw {L[k]['yaw_deg']} deg" for k in ("jar", "lid") if k in L]
         print(f"layout {L['kind']}: " + ", ".join(where + [f"cap {c['id']} at {c['xy']} ({c['up']} up)"
                                                            for c in L["caps"]]), flush=True)
         return self.layout
@@ -318,7 +319,7 @@ def main(argv=None) -> int:
     ap.add_argument("--engine", required=True, choices=("mujoco", "isaac"))
     ap.add_argument("--ds")
     ap.add_argument("--layout", default="random:1",
-                    help="real:N | random (1-3 caps) | random:K (default random:1: one cap, the task as recorded in ep0)")
+                    help="real:N | random (1-3 caps) | random:K | organizer | screw_jar (default random:1: one cap, the task as recorded in ep0)")
     ap.add_argument("--clock", choices=("auto", "realtime", "lockstep"), default="auto",
                     help="auto: realtime for mujoco (9.8x real-time physics), lockstep for isaac (0.19x: "
                          "one physics step per command keeps every recorded frame exactly 1/fps of sim)")
