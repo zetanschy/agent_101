@@ -14,10 +14,10 @@ What we are about to try, why, and what each phase must reach before the next on
 
 **Status** (update it when a phase ends)
 
-| Phase | State on 2026-12-29 |
+| Phase | State on 2026-12-30 |
 |---|---|
 | 0. Get ready: both repos in step | done |
-| 1. Make the twin match the bench | recorder and fit written and tested in sim. **Next: measure the objects, record on the real arm** |
+| 1. Make the twin match the bench | servos identified on the real arm; the mug replaced by a new cup, measured. **Next: weigh the cup and the cap, then freeze the twin** |
 | 2. Build the task | not started; its code can be written during Phase 1 |
 | 3 to 7 | not started; they wait for the frozen twin |
 
@@ -119,8 +119,8 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 |---|---|
 | Cap weight | 2.5 g, assumed |
 | Cap diameter, height, wall | 29 mm "provisional": two estimates disagree (23–26 and 28.7–32.1 mm) |
-| Mug weight | 300 g, assumed |
-| Mug diameter, height, wall, handle | 83 ± 4 mm and 100 ± 10 mm, estimated from images |
+| Cup weight | 5 g, assumed. A cup this light tips and slides easily, so this one matters most |
+| Cup height, lip, upper and foot diameter | **measured:** 90.5, 68.5, 63 and 42 mm ([red_cup.py](sim/real2sim/red_cup.py)). The 1 mm wall is a guess |
 | Friction of cap on mat, cap on finger plastic, mug on mat | handbook values. Tilt the surface until it slides: friction = tan(angle) |
 
 **1b. Record our arm.** The fit in use comes from 46 s of ordinary teleop. [sysid_record.py](scripts/robot/sysid_record.py), run as `./robot sysid-record`: goals at 30 Hz, positions, load and voltage read as fast as the bus allows. The voltage also settles 7.4 V or 12 V, which nobody has checked and which sets the torque limit.

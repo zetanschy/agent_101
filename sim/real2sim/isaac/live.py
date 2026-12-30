@@ -315,6 +315,8 @@ class IsaacEngine(Engine):
         missing = sorted(set(placed) - set(self.obj_names))
         if missing:
             raise ValueError(f"layout {layout.get('kind')}: no body for {missing} on this stage ({self.obj_names})")
+        if not built and sc.mug_dims() != self.layout_scene.mug_dims():
+            raise ValueError(f"layout {layout.get('kind')}: this stage was built with the other mug; restart the server with this layout")
         t1 = time.monotonic()
         self.layout_scene = sc
         self._place(placed, rest_q, hold_q)
@@ -347,6 +349,7 @@ class IsaacEngine(Engine):
         opts = self._opts(ep, rest_q)
         # the look is built from the dataset's own scene (look.json's), not the layout copy
         look = LK.LookAssets(self.scene, units=self.light_units)
+        look.mug_dims = sc.mug_dims()  # but the mug painted is the layout's
         sim = S.make_sim(opts, look)
         cfg = S.scene_cfg(sc, opts, self.gains, look)
         mats = self.prm["materials"]

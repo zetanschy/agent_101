@@ -170,6 +170,7 @@ class LookAssets(_LookBase):
         if setup not in self.SETUPS:
             raise ValueError(f"setup {setup!r} not in {self.SETUPS}")
         self.sc, self.setup, self.probe_env, self.steel_fill = sc, setup, probe_env, steel_fill
+        self.mug_dims = sc.mug_dims()
         self.dir = _look_dir(sc.ds)
         self.look = json.loads((self.dir / "look.json").read_text())
         if self.look.get("scene_hash") != sc.hash:
@@ -322,6 +323,16 @@ class LookAssets(_LookBase):
                 rec["edited"] = _edit_material(bound, self.mat[target])
         return found
 
+    @staticmethod
+    def _subsets(vis, parts, mats: dict) -> None:
+        """Bind mats[name] to the faces `sel` of the mesh, for each (name, sel) of parts."""
+        from pxr import UsdGeom, UsdShade, Vt
+
+        for name, sel in parts:
+            sub = UsdGeom.Subset.CreateGeomSubset(vis, name, UsdGeom.Tokens.face, Vt.IntArray(np.nonzero(sel)[0].tolist()),
+                                                  UsdShade.Tokens.materialBind)
+            UsdShade.MaterialBindingAPI.Apply(sub.GetPrim()).Bind(mats[name])
+
     def _mug(self, stage, mug: str) -> dict:
         """Stainless inside and on the rim, enamel elsewhere: GeomSubsets of the visual mesh
         by face (the body's faces come first, objects.mug_mesh), classified in the mug frame:
@@ -338,24 +349,30 @@ class LookAssets(_LookBase):
         cavity reflects it into itself) and lit the mat around the mug (wrist background
         19.3 dB against 22.3 dB without it); no emission at all rendered the interior black
         (front mug dE 31)."""
-        from pxr import UsdGeom, UsdShade, Vt
+        from pxr import UsdGeom
 
         from .. import objects
         from ..blender.materials import ROOM_SCALE
+        from ..red_cup import WHITE
 
         vis = UsdGeom.Mesh(stage.GetPrimAtPath(f"{mug}/visual"))
         P = np.array(vis.GetPointsAttr().Get(), dtype=float)
         F = np.array(vis.GetFaceVertexIndicesAttr().Get(), dtype=int).reshape(-1, 3)
-        n_body = len(objects.mug_parts(self.sc.mug_dims())["body"].faces)
+        n_body = len(F) if "cup" in self.mug_dims else len(objects.mug_parts(self.mug_dims)["body"].faces)
         c = P[F].mean(1)
         n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
         n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
         r_hat = c[:, :2] / (np.linalg.norm(c[:, :2], axis=1, keepdims=True) + 1e-12)
         radial = (n[:, :2] * r_hat).sum(1)
         body = np.arange(len(F)) < n_body
-        up = body & (n[:, 2] > 0.9) & (c[:, 2] > 0.5 * self.sc.mug_dims()["floor"])  # floor top and rim
+        up = body & (n[:, 2] > 0.9) & (c[:, 2] > 0.5 * self.mug_dims["floor"])  # floor top and rim
         wall = body & (radial < -0.5) & ~up
         m = self.mat["mug_steel_interior"]
+        if "cup" in self.mug_dims:  # the party cup: white plastic inside and on the lip, nothing to mirror
+            white = self._preview(stage, "/World/Looks/mug_white", WHITE[:3], 0.4)
+            mats = {"white": white, "enamel": self._named(stage, "mug_enamel_red")}
+            self._subsets(vis, (("white", up | wall), ("enamel", ~(up | wall))), mats)
+            return {"faces": int(len(F)), "white": int((up | wall).sum()), "enamel": int((~(up | wall)).sum())}
         fill = float(self.look["textures"]["environment"]["fill_radiance"]) if self.steel_fill else 0.0
         room = tuple(ROOM_SCALE * fill * np.asarray(m["base_color_linear"]) / self.units["emit"])
         mats = {"steel_up": self._preview(stage, "/World/Looks/mug_steel_up", m["base_color_linear"], m["roughness"], 1.0,
@@ -363,10 +380,7 @@ class LookAssets(_LookBase):
                 "steel_wall": self._preview(stage, "/World/Looks/mug_steel_wall", m["base_color_linear"], m["roughness"],
                                             1.0),
                 "enamel": self._named(stage, "mug_enamel_red")}
-        for name, sel in (("steel_up", up), ("steel_wall", wall), ("enamel", ~(up | wall))):
-            sub = UsdGeom.Subset.CreateGeomSubset(vis, name, UsdGeom.Tokens.face, Vt.IntArray(np.nonzero(sel)[0].tolist()),
-                                                  UsdShade.Tokens.materialBind)
-            UsdShade.MaterialBindingAPI.Apply(sub.GetPrim()).Bind(mats[name])
+        self._subsets(vis, (("steel_up", up), ("steel_wall", wall), ("enamel", ~(up | wall))), mats)
         return {"faces": int(len(F)), "steel_up": int(up.sum()), "steel_wall": int(wall.sum()),
                 "enamel": int((~(up | wall)).sum()), "room_emission_scene_units": [round(v * self.units["emit"], 5) for v in room],
                 "room_scale": ROOM_SCALE}

@@ -24,7 +24,8 @@ CONTENTS (every number below carries its provenance; the scene supplies the rest
     objects  objects.episode_objects: caps (primitive cylinder collision, hollow-cap
              visual mesh, inertia of the hollow cap) and the mug (floor cylinder + a
              ring of N wall boxes + handle capsules; mesh visuals; inertia of the
-             mesh). Free bodies, placed once, moved only by contact. The screw jar and its
+             mesh). Free bodies, placed once, moved only by contact. The live layouts' mug is
+             the red party cup (red_cup.py): the same body, the wall boxes leaning. The screw jar and its
              lid (screw_jar.py) are capsule-chain threads under mesh visuals; the jar is a
              mocap body, held to the table: one arm cannot hold it and turn the lid.
 
@@ -54,7 +55,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from .. import objects as objlib
-from .. import paths, screw_jar
+from .. import paths, red_cup, screw_jar
 from ..camera import render_spec, to_mujoco
 from ..kinematics import GRASP_SITE_POS
 from ..transforms import mat_to_quat, quat_to_mat
@@ -559,11 +560,9 @@ def _add_objects(spec, scene, episode: int, phys: Physics, perturb: Perturbation
         ring = lambda d, z: np.stack([d / 2 * np.cos(ang), d / 2 * np.sin(ang), np.full_like(ang, z)], 1)  # noqa: E731
         _add_mesh(spec, "cap_collision_taper", np.concatenate([ring(cap_d["diameter_open_end"] + dd, 0.0),
                                                                ring(cap_d["diameter_closed_end"] + dd, cap_d["height"])]))
-    parts = objlib.mug_parts(mug_d)
-    for k in ("body", "handle"):
-        _add_mesh(spec, f"mug_{k}_visual", parts[k].vertices, parts[k].faces)
-    liner = _mug_liner(mug_d)
-    _add_mesh(spec, "mug_liner_visual", liner.vertices, liner.faces)
+    mug_vis = mug_visuals(mug_d)
+    for k, mesh, _ in mug_vis:
+        _add_mesh(spec, f"mug_{k}_visual", mesh.vertices, mesh.faces)
     com_m, I_m = _mass_props(objlib.mug_mesh(mug_d), mug_d["mass"])
 
     if placement not in ("config", "grasp"):
@@ -631,32 +630,49 @@ def _add_objects(spec, scene, episode: int, phys: Physics, perturb: Perturbation
             _set_inertial(b, mug_d["mass"], com_m, I_m)
             for g in _mug_collision(b, mug_d, phys.mug_walls):
                 _contact(g, phys, "mug", perturb)
-            for k, col in (("body", "mug"), ("handle", "mug"), ("liner", "steel")):
+            for k, _, col in mug_vis:
                 b.add_geom(name=f"mug_{k}_visual", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"mug_{k}_visual",
-                           group=VISUAL_GROUP, contype=0, conaffinity=0, mass=0, rgba=COLORS[col])
+                           group=VISUAL_GROUP, contype=0, conaffinity=0, mass=0, rgba=col)
         out.append({"name": ob["name"], "kind": ob["kind"], "up": ob.get("up"), "body_name": ob["name"],
                     "pos0": pos, "quat0": quat})
     return out
 
 
+def mug_visuals(d: dict) -> list:
+    """[(name, mesh, rgba)] of the mug, or of the party cup when d has "cup"."""
+    parts = objlib.mug_parts(d)
+    if "cup" in d:
+        return [("body", parts["body"], red_cup.RED), ("liner", parts["liner"], red_cup.WHITE)]
+    return [("body", parts["body"], COLORS["mug"]), ("handle", parts["handle"], COLORS["mug"]),
+            ("liner", _mug_liner(d), COLORS["steel"])]
+
+
 def _mug_collision(body, d: dict, n: int) -> list:
     """Floor cylinder + n wall boxes whose INNER faces are tangent to the inner radius
-    (so the cavity is exactly Ri at every face centre) + handle capsules."""
+    (so the cavity is exactly Ri at every face centre) + handle capsules. The party cup's
+    boxes lean out with its taper, and it has no handle."""
     import mujoco
 
     Ro, H, w, F = d["outer_diameter"] / 2, d["height"], d["wall"], d["floor"]
-    Ri = Ro - w
-    geoms = [body.add_geom(name="mug_floor", type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[Ro, F / 2, 0],
+    r0, slope = objlib.mug_cavity(d)
+    foot = d["cup"]["foot_diameter"] / 2 if "cup" in d else Ro
+    geoms = [body.add_geom(name="mug_floor", type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[foot, F / 2, 0],
                            pos=[0, 0, F / 2], group=COLLISION_GROUP, contype=1, conaffinity=1, mass=0,
                            rgba=COLORS["mug"])]
-    half_w = (Ri + w) * math.tan(math.pi / n)  # outer corners of neighbours meet: no gap
+    half_w = (r0 + slope * H + w) * math.tan(math.pi / n)  # outer corners of neighbours meet: no gap
+    lean, zm = math.atan(slope), (H + F) / 2
+    ca, sa = math.cos(lean / 2), math.sin(lean / 2)
+    r, z = r0 + slope * zm + w / 2 * math.cos(lean), zm - w / 2 * math.sin(lean)
     for i in range(n):
         th = 2 * math.pi * (i + 0.5) / n
-        r = Ri + w / 2
+        c, s = math.cos(th / 2), math.sin(th / 2)
         geoms.append(body.add_geom(name=f"mug_wall{i:02d}", type=mujoco.mjtGeom.mjGEOM_BOX,
-                                   size=[w / 2, half_w, (H - F) / 2], pos=[r * math.cos(th), r * math.sin(th), (H + F) / 2],
-                                   quat=[math.cos(th / 2), 0, 0, math.sin(th / 2)], group=COLLISION_GROUP,
+                                   size=[w / 2, half_w, (H - F) / 2 / math.cos(lean)],
+                                   pos=[r * math.cos(th), r * math.sin(th), z],
+                                   quat=[c * ca, 0.0 - s * sa, 0.0 + c * sa, s * ca], group=COLLISION_GROUP,  # yaw th, then lean
                                    contype=1, conaffinity=1, mass=0, rgba=COLORS["mug"]))
+    if "cup" in d:
+        return geoms
     h = d["handle"]
     rt = h["thickness"] / 2
     x_in = Ro - 0.001

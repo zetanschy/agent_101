@@ -9,6 +9,9 @@
     screw_jar    the cream jar, held to the table, and its lid beside it, closed side up
                  (screw_jar.py); no cap, no mug (JAR_* below)
 
+The mug of a drawn layout is the red party cup ("model": "red_cup", red_cup.py) since
+2026-12-30; the real episodes, and layouts logged before that, have none and keep the mug.
+
 A layout is {"caps": [{id, xy, yaw, up}], "mug": {xy, handle_yaw_deg}} in the URDF base
 frame, the same shape as an episode entry in the scene, so the engines place it with
 the code that places the replayed episodes (scene_with_layout).
@@ -97,7 +100,7 @@ def random(scene, rng: np.random.Generator, n_caps: int | None = None) -> dict:
                              "yaw": 0.0, "up": "open" if rng.random() < 0.5 else "closed"})
                 if len(caps) == n:
                     return {"kind": f"random:{n}", "caps": caps,
-                            "mug": {"xy": [round(float(mug[0]), 4), round(float(mug[1]), 4)],
+                            "mug": {"model": "red_cup", "xy": [round(float(mug[0]), 4), round(float(mug[1]), 4)],
                                     "handle_yaw_deg": round(float(rng.uniform(-180.0, 180.0)), 1)}}
     raise RuntimeError(f"could not place {n} caps and the mug")
 
@@ -203,6 +206,10 @@ def scene_with_layout(scene, layout: dict):
     data["episodes"][str(LIVE_EPISODE)] = {
         "source": f"live layout {layout.get('kind', '?')}", "use": True, "length": 0, "picks": [],
         **{k: copy.deepcopy(layout[k]) for k in ("caps", "mug", "organizer", "jar", "lid") if k in layout}}
+    if layout.get("mug", {}).get("model") == "red_cup":
+        from ..red_cup import dims
+
+        data["objects"]["mug"] = dims()
     out = Scene(data, scene.ds, scene.layers, scene.origin)
     out.overrides = getattr(scene, "overrides", {})
     return out, LIVE_EPISODE

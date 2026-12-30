@@ -15,7 +15,9 @@ CONVENTIONS (one each, used by every engine):
     mug   origin at the centre of the bottom face, +z up, handle along +x. A revolved
           body (outer wall, rim, inner wall, floor) plus a handle: a round tube swept
           along a half-ellipse from z_bottom to z_top, reaching `protrusion` beyond
-          the outer wall, its ends buried 1 mm into the wall (never into the cavity).
+          the outer wall, its ends buried 1 mm into the wall (never into the cavity). Dims
+          with "cup" in the place of "handle" are the red party cup's (red_cup.py), which the
+          live layouts draw since 2026-12-30; the recorded episodes keep the mug.
 
 WATERTIGHTNESS. The cap and the mug body are single closed 2-manifolds. The mug is
 body + handle, two closed parts that overlap inside the wall: this box has no
@@ -51,6 +53,8 @@ def dims_hash(dims: dict) -> str:
     geo = {k: dims[k] for k in CAP_KEYS + MUG_KEYS if k in dims}
     if "handle" in dims:
         geo["handle"] = {k: dims["handle"][k] for k in HANDLE_KEYS}
+    if "cup" in dims:
+        geo["cup"] = {k: v for k, v in dims["cup"].items() if k != "mass"}
     blob = json.dumps({"v": MESH_VERSION, **geo}, sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()[:10]
 
@@ -105,8 +109,24 @@ def _tube(path, radius: float, n: int = 20):
     return m
 
 
+def mug_cavity(dims: dict) -> tuple[float, float]:
+    """(r0, slope): the cavity's radius is r0 + slope * z. Slope 0 for the mug; the cup tapers."""
+    ri = dims["outer_diameter"] / 2 - dims["wall"]
+    if "cup" not in dims:
+        return ri, 0.0
+    d, z = dims["cup"]["foot_edge"]
+    zt = dims["height"] - dims["cup"]["lip_height"]
+    slope = (dims["outer_diameter"] - d) / 2 / (zt - z)
+    return ri - slope * zt, slope
+
+
 def mug_parts(dims: dict, sections: int = 96) -> dict:
-    """{'body': revolved cup, 'handle': swept tube}, each watertight, mug frame."""
+    """{'body': revolved cup, 'handle': swept tube}, each watertight, mug frame. The party
+    cup: {'body': its red outside, 'liner': its white inside}."""
+    if "cup" in dims:
+        from .red_cup import cup_parts
+
+        return cup_parts(sections)
     Ro, H, w, F = dims["outer_diameter"] / 2, dims["height"], dims["wall"], dims["floor"]
     Ri = Ro - w
     body = _revolve([(0, 0), (Ro, 0), (Ro, H), (Ri, H), (Ri, F), (0, F), (0, 0)], sections)
@@ -124,6 +144,11 @@ def mug_parts(dims: dict, sections: int = 96) -> dict:
 def mug_mesh(dims: dict, sections: int = 96):
     """Body + handle concatenated into one mesh (two closed overlapping parts)."""
     import trimesh
+
+    if "cup" in dims:
+        from .red_cup import cup_mesh
+
+        return cup_mesh(sections)
 
     p = mug_parts(dims, sections)
     return trimesh.util.concatenate([p["body"], p["handle"]])

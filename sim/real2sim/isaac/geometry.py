@@ -77,9 +77,16 @@ def mug_pieces(dims: dict, sectors: int = 32, facets: int = 3, handle_pieces: in
     """Convex pieces of the mug: the floor disk (0 .. floor), `sectors` wall sectors
     (floor .. height) and `handle_pieces` pieces of the core's handle tube, cut by the
     angle around (outer radius, handle mid-height) in the x-z plane, each widened by
-    `handle_overlap_deg` so that neighbouring pieces overlap instead of leaving slits."""
-    from ..objects import mug_parts
+    `handle_overlap_deg` so that neighbouring pieces overlap instead of leaving slits.
+    The party cup (dims "cup") is the disk and the wall sectors, narrowing to its foot."""
+    from ..objects import mug_cavity, mug_parts
 
+    if "cup" in dims:
+        (r0, slope), H, w, F = mug_cavity(dims), dims["height"], dims["wall"], dims["floor"]
+        foot = _ring(dims["cup"]["foot_diameter"] / 2, np.linspace(0, 2 * np.pi, sectors * facets, endpoint=False), 0.0)
+        lo, hi = (_sectors(r0 + slope * z, r0 + slope * z + w, z, z, sectors, facets) for z in (F, H))
+        n = len(lo[0]) // 2  # a flat sector is its ring twice
+        return [_prism(foot, F)] + [np.concatenate([a[:n], b[:n]]) for a, b in zip(lo, hi)]
     Ro, H, w, F = dims["outer_diameter"] / 2, dims["height"], dims["wall"], dims["floor"]
     floor = _prism(_ring(Ro, np.linspace(0, 2 * np.pi, sectors * facets, endpoint=False), 0.0), F)
     pieces = [floor] + _sectors(Ro - w, Ro, F, H, sectors, facets)

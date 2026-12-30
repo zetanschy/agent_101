@@ -102,7 +102,8 @@ def sim_caps_in_mug() -> bool | None:
 # --- geometry --------------------------------------------------------------------------
 def object_points(layout: dict) -> dict:
     """World points (base frame, m) of what the overhead camera sees of each object: the
-    cap's up-facing end, the mug's rim and handle, the organizer's rim, inner grid and lid."""
+    cap's up-facing end, the mug's rim and handle (the party cup has none), the organizer's rim,
+    inner grid and lid."""
     sc = scene()
     tz, cd = sc.table_z(), sc.cap_dims()
     cap = layout["caps"][0]
@@ -112,18 +113,21 @@ def object_points(layout: dict) -> dict:
     out = {"cap_ring": np.c_[cap["xy"][0] + rc * np.cos(th), cap["xy"][1] + rc * np.sin(th), np.full_like(th, cz)],
            "cap_centre": np.array([*cap["xy"], cz])}
     if "mug" in layout:
-        md, mug = sc.mug_dims(), layout["mug"]
-        R = md["outer_diameter"] / 2
+        from real2sim.live.layouts import scene_with_layout
+
+        md, mug = scene_with_layout(sc, layout)[0].mug_dims(), layout["mug"]
+        R = md.get("cup", {}).get("lip_diameter", md["outer_diameter"]) / 2
         mz = tz + md["height"]
-        yaw = math.radians(mug["handle_yaw_deg"])  # the handle is the mug's local +x
-        h = md["handle"]
-        hz = tz + (h["z_bottom"] + h["z_top"]) / 2
         out.update({
             "mug_rim": np.c_[mug["xy"][0] + R * np.cos(th), mug["xy"][1] + R * np.sin(th), np.full_like(th, mz)],
-            "mug_centre": np.array([*mug["xy"], mz]),
-            "handle": np.array([[mug["xy"][0] + R * math.cos(yaw), mug["xy"][1] + R * math.sin(yaw), hz],
-                                [mug["xy"][0] + (R + h["protrusion"]) * math.cos(yaw),
-                                 mug["xy"][1] + (R + h["protrusion"]) * math.sin(yaw), hz]])})
+            "mug_centre": np.array([*mug["xy"], mz])})
+        if "handle" in md:
+            yaw = math.radians(mug["handle_yaw_deg"])  # the handle is the mug's local +x
+            h = md["handle"]
+            hz = tz + (h["z_bottom"] + h["z_top"]) / 2
+            out["handle"] = np.array([[mug["xy"][0] + R * math.cos(yaw), mug["xy"][1] + R * math.sin(yaw), hz],
+                                      [mug["xy"][0] + (R + h["protrusion"]) * math.cos(yaw),
+                                       mug["xy"][1] + (R + h["protrusion"]) * math.sin(yaw), hz]])
     if "organizer" in layout:
         from real2sim.mujoco.model import ORGANIZER as O
 
@@ -226,7 +230,7 @@ def describe(layout: dict, flip: bool = False) -> dict:
     out["cap"] += ", " + ("OPEN side up (cavity facing up)" if layout["caps"][0]["up"] == "open"
                           else "closed side up (rim on the mat)")
     pts = object_points(layout)
-    if "mug" in layout:
+    if "handle" in pts:
         out["mug"] += f", handle toward image {turn(_image_direction(cam, pts['handle'][0], pts['handle'][1]))}"
     if "organizer" in layout:  # the tilt of its long side in the image: a turn is the same either way up
         (u0, v0), (u1, v1) = cam.project(pts["organizer_axis"][0]), cam.project(pts["organizer_axis"][1])

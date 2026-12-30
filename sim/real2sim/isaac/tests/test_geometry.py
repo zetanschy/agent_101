@@ -29,6 +29,19 @@ def test_mug_pieces_match_the_core_mesh(scene):
     assert len(pieces) > 33  # the handle pieces
 
 
+def test_party_cup_pieces_match_its_mesh():
+    from real2sim import red_cup
+
+    cd = red_cup.dims()
+    pieces = G.mug_pieces(cd)
+    V = np.concatenate(pieces)
+    assert len(pieces) == 33 and np.isclose(V[:, 2].max(), cd["height"]) and V[:, 2].min() == 0
+    # the lip and the rings are drawn only (-3 %); the chords thicken the 1 mm wall by up to 0.15 mm
+    assert 0.97 < G.pieces_volume(pieces) / objects.mug_mesh(cd).volume < 1.08
+    r = np.hypot(V[:, 0], V[:, 1])
+    assert np.all(r <= red_cup.outer_radius(V[:, 2]) + 2.5e-4)  # straight past the rounded foot and up to the lip
+
+
 def test_revolved_depth_is_exact(scene):
     cd = scene.cap_dims()
     R, h, t = cd["diameter"] / 2, cd["height"], cd["top"]

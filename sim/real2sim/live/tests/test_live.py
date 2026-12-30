@@ -252,3 +252,51 @@ def test_screw_jar_layout_in_the_live_twin(sc):
             eng.step()
         assert 0.4 < eng.status()["turns_open"] < 0.65  # it rests on the thread, it does not slide down
     eng.close()
+
+
+def test_drawn_layouts_use_the_party_cup_and_recorded_ones_keep_the_mug(sc):
+    import mujoco
+
+    from real2sim import red_cup
+    from real2sim.live.engine_mujoco import MujocoEngine
+    from real2sim.metrics import cap_in_mug
+
+    rest_q = sc.units().to_urdf(layouts.rest_state(sc))
+    eng = MujocoEngine(sc, cameras=(), look=False)
+    drawn = layouts.parse("random:1", sc, np.random.default_rng(1000))
+    drawn["caps"][0]["id"] = sc.episode(0)["caps"][0]["id"]
+    real = layouts.real(sc, 0)
+    real["caps"] = real["caps"][:1]  # the same bodies by name: only the mug tells the two apart
+    for L, h in ((real, sc.mug_dims()["height"]), (drawn, red_cup.CUP["height"]), (real, sc.mug_dims()["height"])):
+        eng.reset(L, rest_q)
+        m, st = eng.b.model, eng.status()
+        assert st["finite"] and st["mug_up_z"] > 0.9999 and np.allclose(st["mug_xyz"][:2], L["mug"]["xy"], atol=5e-4)
+        g = m.geom("mug_wall00").id
+        R = np.zeros(9)
+        mujoco.mju_quat2Mat(R, m.geom_quat[g])
+        assert abs(m.geom_pos[g][2] + np.abs(R.reshape(3, 3)[2]) @ m.geom_size[g] - h) < 2e-4
+
+    # the cap let go over the cup, upright or on its side, anywhere it fits: it ends inside, the cup standing
+    eng.reset(drawn, rest_q)
+    b, d, cup, cap = eng.b, eng.d, eng.b.obj("mug"), next(o for o in eng.b.objects if o["kind"] == "cap")
+    dims, cd = red_cup.dims(), sc.cap_dims()
+    rng = np.random.default_rng(0)
+    for k in range(8):
+        eng.reset(drawn, rest_q)
+        c0 = d.xpos[cup["body"]].copy()
+        a, r, tip = rng.uniform(0, 2 * np.pi), rng.uniform(0, 0.012), (0.0, np.pi / 2)[k % 2]
+        d.qpos[cap["qadr"]:cap["qadr"] + 7] = [*(c0[:2] + r * np.array([np.cos(a), np.sin(a)])), c0[2] + dims["height"] + 0.02,
+                                               np.cos(tip / 2), np.sin(tip / 2), 0, 0]
+        d.qvel[cap["dadr"]:cap["dadr"] + 6] = 0
+        for _ in range(45):
+            eng.command(rest_q)
+            eng.step()
+        st = eng.status()
+        assert st["caps_in_mug"] == [True] and st["mug_up_z"] > 0.999, (k, st)
+        assert d.xpos[cap["body"]][2] > c0[2] + dims["floor"] - 5e-4  # on the floor, not through it
+    # beside the foot, under the taper: within the opening's radius, but outside the cup
+    q = np.array([np.cos(np.pi / 4), 0, np.sin(np.pi / 4), 0])  # on its side, axis along x
+    beside = np.array([0.0217 + 0.001, 0, cd["diameter"] / 2])
+    assert np.hypot(*(beside + [cd["height"] / 2, 0, 0])[:2]) < dims["outer_diameter"] / 2 - dims["wall"]
+    assert not cap_in_mug(beside, q, np.zeros(3), np.array([1.0, 0, 0, 0]), cd, dims)
+    eng.close()

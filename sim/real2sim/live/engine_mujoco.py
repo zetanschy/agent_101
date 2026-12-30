@@ -127,7 +127,8 @@ class MujocoEngine(Engine):
         sc, ep = layouts.scene_with_layout(self.scene, layout)
         q0 = np.asarray(rest_q, dtype=float)
         obs = objlib.episode_objects(sc, ep)
-        if self.b is not None and [o["name"] for o in self.b.objects] == [o["name"] for o in obs]:
+        if (self.b is not None and [o["name"] for o in self.b.objects] == [o["name"] for o in obs]
+                and self.layout_scene.mug_dims() == sc.mug_dims()):  # the mug and the party cup share a name
             with self._viewer_lock():
                 self._replace(sc, obs, q0, settle_s)
             self._after_reset(sc, q0, hold_q)

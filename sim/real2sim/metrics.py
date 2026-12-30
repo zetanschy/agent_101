@@ -102,13 +102,14 @@ def gripper_events(pct, min_step: float = 3.0, still: float = 0.25, gap: int = 2
 def cap_in_mug(cap_pos, cap_quat, mug_pos, mug_quat, cap_dims: dict, mug_dims: dict, margin: float = 0.0):
     """True where the cap's centre is inside the mug cavity (radius < inner radius -
     margin, floor <= z <= rim). Poses are ORIGINS per objects.py; arrays broadcast (T,)."""
-    from .objects import cap_centre
+    from .objects import cap_centre, mug_cavity
     from .transforms import quat_to_mat
 
     c = cap_centre(cap_pos, cap_quat, cap_dims)
     R = quat_to_mat(mug_quat)
     local = np.einsum("...ji,...j->...i", R, c - np.asarray(mug_pos, dtype=float))
-    ri = mug_dims["outer_diameter"] / 2 - mug_dims["wall"]
+    r0, slope = mug_cavity(mug_dims)
+    ri = r0 + slope * local[..., 2]
     r = np.hypot(local[..., 0], local[..., 1])
     return (r < ri - margin) & (local[..., 2] >= mug_dims["floor"] - 1e-4) & (local[..., 2] <= mug_dims["height"])
 

@@ -21,7 +21,7 @@ stop those services. That applies to the real arm as much as to the sim.
 | option | default | |
 |---|---|---|
 | `--sim mujoco\|isaac` | — | the engine |
-| `--sim-layout real:N\|random:K\|random` | `random:1` | where the caps and the mug start: one cap and the mug at random reachable spots, drawn afresh at every reset; `random:K` K caps (1-3); `random` 1-3; `real:N` episode N's calibrated layout (`real:0` is one cap) |
+| `--sim-layout real:N\|random:K\|random` | `random:1` | where the caps and the mug start: one cap and the mug at random reachable spots, drawn afresh at every reset; `random:K` K caps (1-3); `random` 1-3; `real:N` episode N's calibrated layout (`real:0` is one cap). Random layouts have the red party cup ([red_cup.py](../red_cup.py)), `real:N` the steel mug it was recorded with; Isaac must be restarted to go from one to the other |
 | `--sim-viewer` | off | the engine's 3D window; `R` or Reset there = a new layout |
 | `--sim-clock auto\|realtime\|lockstep` | `auto` | realtime for MuJoCo, lockstep for Isaac (below) |
 | `--sim-seed S` | — | reproducible random layouts |
