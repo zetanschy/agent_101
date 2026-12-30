@@ -21,6 +21,10 @@ the other.
 - **Calibration happens on the arm PC only.** Its results are two files in git, under
   `sim/real2sim/config/`: `<dataset>.servo.json` (the servos) and `<dataset>.json` (the bench
   and the objects). Commit and push them there, then pull them on the training PC.
+- **To identify the servos** (arm PC): `./robot home`, then `./robot sysid-record` (3.4 min of
+  motion, table cleared), then `./robot sysid-record --payload G` holding an object of G grams.
+  Then `./robot real2sim mujoco sysid-fit --rec A.npz,B.npz`, with `--write` once it says PASS.
+  `sim/real2sim/mujoco/sysid.py` explains the motions; `--sim mujoco` rehearses the recorder.
 - **Calibrate before training.** A policy, and anything precomputed from the twin, belongs to the
   calibration it was made with. Don't start a long run on a twin that is about to change.
 - **On the training PC:** `/home` is nearly full, so datasets, checkpoints and logs go under
@@ -287,6 +291,7 @@ Train it as the cap-to-mug teacher, from `thirdparty/mjlab`:
 ```bash
 ./robot teleop | record --name N --task "..." --episodes 50     # real arm (add --sim mujoco for the twin)
 ./robot data list | viz | upload --name N | delete --repo-id U/D --episodes 3,5 | merge --name OUT --from A,B
+./robot sysid-record [--payload G]                    # identification motions on the arm -> sim/outputs/real2sim/<ds>/sysid/rec_*.npz
 ./robot sim-eval --policy /checkpoints/<model> --episodes 100 --name <model>   # -> outputs/sim_eval/<model>/
 ./robot sim-eval --compare outputs/sim_eval/A outputs/sim_eval/B              # paired sign test (also real_eval dirs)
 OPENPI_WEBUI_PORT=8010 ./robot real-eval                                       # http://localhost:8010/eval
@@ -311,9 +316,11 @@ There is no single runner. Each suite runs where its code runs:
 
 ```bash
 bash sim/real2sim/live/run.sh test                    # live sim + domain randomization (mjlab uv env)
+bash sim/real2sim/mujoco/run.sh test                  # MuJoCo track: twin, replays, servo identification
 bash sim/real2sim/run.sh test [-k name]               # real2sim core (host python3, needs pytest)
 docker compose -f docker-compose.openpi.yml run --rm -T openpi python scripts/openpi/dagger_weights_test.py
 docker compose -f docker-compose.openpi.yml run --rm -T openpi python scripts/openpi/dagger_test.py
+python3 scripts/robot/sysid_record_test.py            # the recorder's stops, on a fake arm
 ./robot dagger-save-test                              # DAgger dataset write/reopen, no arm or GPU
 docker compose -f docker-compose.train.yml run --rm -T -w /opt/le101 train python -m pytest -q tests/<file>   # le101
 ```

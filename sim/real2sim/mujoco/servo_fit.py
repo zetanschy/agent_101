@@ -72,20 +72,21 @@ def episode_data(scene, episode: int) -> dict:
 class ArmSim:
     """The arm-only model (no contacts, no objects), re-parameterised in place per run."""
 
-    def __init__(self, scene, substeps: int | None = None):
+    def __init__(self, scene, substeps: int | None = None, spec_hook=None):
         import mujoco
 
         self.mj = mujoco
         self.scene = scene
         substeps = substeps or mdl.Physics().substeps
         phys = mdl.Physics(substeps=substeps, contacts=False, fingers="hull", flex=False)
-        self.b = mdl.build(scene, None, ServoModel.from_scene(scene), phys, cameras=(), objects=False)
+        self.b = mdl.build(scene, None, ServoModel.from_scene(scene), phys, cameras=(), objects=False,
+                           spec_hook=spec_hook)
         self.m = self.b.model
         self.d = mujoco.MjData(self.m)
         self.limits = firmware_limits_rad(scene.units())
 
-    def set_servo(self, servo: ServoModel) -> None:
-        m, b = self.m, self.b
+    def set_servo(self, servo: ServoModel, model=None) -> None:
+        m, b = model or self.m, self.b
         for i, n in enumerate(URDF_JOINTS):
             s, a, v = servo.joint(n), b.act[i], b.dadr[i]
             m.actuator_gainprm[a, 0] = s.kp
@@ -466,16 +467,22 @@ def write_servo_json(res: dict, kv_rows: list | None = None, ds: str | None = No
     cfg = {"_doc": "Identified STS3215 servo model (real2sim/mujoco/servo.py; SI units). Written by "
                    "./robot real2sim mujoco servo-fit; merged over <ds>.json and <ds>.calib.json by scene.load.",
            "actuator": servo.to_config(src, **top)}
+    return write_layer(sc.ds, cfg, p)
+
+
+def write_layer(ds: str, cfg: dict, path=None) -> str:
+    """config/<ds>.servo.json, unless it would make the merged scene invalid."""
     # never land an invalid layer: every track's scene.load would fail on it
     from ..scene import deep_merge, validate
 
     merged = {}
     for layer in ("", "calib"):
-        lp = paths.config_path(sc.ds, layer)
+        lp = paths.config_path(ds, layer)
         if lp.exists():
             merged = deep_merge(merged, json.loads(lp.read_text()))
     problems = validate(deep_merge(merged, json.loads(json.dumps(cfg))))
     if problems:
         raise ValueError("servo.json would make the scene invalid:\n  " + "\n  ".join(problems))
+    p = path or paths.config_path(ds, "servo")
     p.write_text(json.dumps(cfg, indent=1) + "\n")
     return str(p)

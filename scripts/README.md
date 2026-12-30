@@ -24,8 +24,9 @@ consumers; each wrapper `cd`s to this directory and sources it.
     viz.sh                 ./robot viz — rerun timeline for one episode
     data.sh                ./robot data {list|viz|upload|delete|repair}
     train.sh               ./robot train — lerobot training, wandb, HF push
-    policy_bridge.py       ./robot policy-bridge — the bus side of sim-policy --real;
-                           the only thing here that writes to a motor
+    policy_bridge.py       ./robot policy-bridge — the bus side of sim-policy --real
+    sysid_record.py        ./robot sysid-record — plays the identification motions the twin
+                           has checked and records how the arm moved
     merge_datasets.py      ./robot data merge
     repair_timestamps.py   ./robot data repair
 

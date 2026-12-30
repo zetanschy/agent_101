@@ -19,13 +19,15 @@ provisional config and the servo model.
 ```
 ./robot real2sim mujoco fingers                  # CoACD of the finger parts (astribot_simu env, ~60 s, cached)
 ./robot real2sim mujoco servo-fit [--iters 25]   # servo model -> config/<ds>.servo.json (~15 min, 8 processes)
+./robot sysid-record [--payload G] [--sim mujoco]   # motions made for identification, on the arm (sysid.py)
+./robot real2sim mujoco sysid-fit --rec A.npz[,B.npz] [--write]   # the servos from those recordings (~2 min)
 ./robot real2sim mujoco replay --episode 0 --mode action|track|kinematic [--seed S] [--ensemble K]
                                [--render] [--gui] [--frames A:B] [--tag T]
 ./robot real2sim mujoco eval [--episodes 0,1,2] [--modes action,track] [--ensemble 20] [--render] [--tag T]
 ./robot real2sim mujoco render --log <pose log .npz> [--every N]   # mp4: real | sim, front over wrist
 ./robot real2sim mujoco view --log <pose log .npz>                 # mujoco.viewer (needs DISPLAY=:0)
 ./robot real2sim mujoco info                     # servo model, physics, scene feasibility checks
-./robot real2sim mujoco test                     # 25 tests, ~30 s
+./robot real2sim mujoco test                     # 29 tests, ~20 s
 ```
 
 The official evaluation is `./robot real2sim mujoco eval --ensemble 20`: 9 min on

@@ -1,6 +1,8 @@
 """Command line of the MuJoCo track (run.sh calls `python -m real2sim.mujoco.cli <cmd>`).
 
     servo-fit [--iters N] [--workers W] [--dry-run]
+    sysid-plan [--payload G]                   the motions ./robot sysid-record plays, checked in the twin
+    sysid-fit --rec A.npz[,B.npz] [--write]    the servos from those recordings (sysid.py)
     replay --episode N [--mode action|track|kinematic] [--seed S] [--ensemble K] [--render] [--gui]
            [--frames A:B] [--table-dz M] [--cap-diameter M] [--every N] [--tag T]
     eval [--episodes 0,1,2] [--modes action,track] [--ensemble K] [--workers W] [--render] [--tag T]
@@ -78,6 +80,47 @@ def cmd_servo_fit(a) -> int:
         return 0
     p = F.write_servo_json(res, kv, a.ds)
     _say(f"wrote {p}  (report {rep}; {time.time() - t0:.0f} s)")
+    return 0
+
+
+def cmd_sysid_plan(a) -> int:
+    from . import sysid
+
+    p = sysid.plan(a.ds, a.payload)
+    for n, v in p["report"].items():
+        _say(f"  {n:10s} {v['seconds']:5.1f} s   {v['table_mm']:4d} mm over the table   {v['base_mm']:4d} mm from the base   "
+             f"up to {v['peak_deg_s']:3d} deg/s")
+    out = _out(a.ds, "..", "sysid", "plan_payload.npz" if a.payload else "plan.npz")
+    sysid.write_plan(out.resolve(), p)
+    _say(f"the twin accepts it: {out.resolve()}")
+    return 0
+
+
+def cmd_sysid_fit(a) -> int:
+    from . import sysid
+
+    files = [Path(f) for f in a.rec.split(",")]
+    recs = [dict(np.load(f)) for f in files]
+    if a.write and any(json.loads(str(r["meta"])).get("sim") for r in recs):
+        raise SystemExit("error: a recording of the simulated arm says nothing about the real one; not writing it")
+    res = sysid.identify(recs, a.ds, starts=a.starts, log=_say)
+    old, new = (np.exp(sysid.to_x(res[k])) for k in ("old", "new"))
+    _say(f"\n  {'':22s} {'before':>9s} {'now':>9s}")
+    for n, x, y in zip(sysid.NAMES, old, new):
+        _say(f"  {n:22s} {x:9.4f} {y:9.4f}" + ("   kept: the starts disagreed" if n in res["kept"] else ""))
+    _say(f"  {'arm torque limit':22s} {res['old'].joint('Pitch').effort:9.4f} {res['new'].joint('Pitch').effort:9.4f}"
+         f"   at {res['volts']:.1f} V")
+    _say("\n  sim minus real, RMS deg (" + " ".join(sysid.URDF_JOINTS) + ")")
+    for n in res["scores"]["new"]:
+        tag = "held out" if n in (*sysid.HELD_OUT, "teleop ep2") else "fitted"
+        _say(f"  {n:11s} {tag:8s} before " + " ".join(f"{v:5.2f}" for v in res["scores"]["old"][n]) + "   now "
+             + " ".join(f"{v:5.2f}" for v in res["scores"]["new"][n]))
+    _say("\nPASS: better on the held-out motions and no worse on the old teleoperation" if res["passes"] else
+         "\nFAIL: not better than the current servos on what was held out")
+    if a.write and not res["passes"]:
+        return 1
+    if a.write:
+        _say(f"wrote {sysid.write_servo_json(res, [f.name for f in files], a.ds)}")
     return 0
 
 
@@ -336,6 +379,16 @@ def main(argv=None) -> int:
     s.add_argument("--dry-run", action="store_true", help="write only the report, not the config")
     s.add_argument("--verbose", action="store_true")
     s.set_defaults(fn=cmd_servo_fit)
+
+    s = sub.add_parser("sysid-plan", help="the identification motions, checked in the twin")
+    s.add_argument("--payload", type=float, default=0.0, help="grams of the object the gripper will hold")
+    s.set_defaults(fn=cmd_sysid_plan)
+
+    s = sub.add_parser("sysid-fit", help="fit the servos to ./robot sysid-record recordings")
+    s.add_argument("--rec", required=True, help="recording .npz, or several separated by commas")
+    s.add_argument("--starts", type=int, default=3)
+    s.add_argument("--write", action="store_true", help="write config/<ds>.servo.json if the fit passes")
+    s.set_defaults(fn=cmd_sysid_fit)
 
     def physics_args(p):
         p.add_argument("--placement", choices=("config", "grasp"), default="config",

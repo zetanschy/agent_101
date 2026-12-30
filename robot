@@ -329,6 +329,22 @@ case "$cmd" in
                         # checkpoint was trained in is preserved. Dry run unless --apply.
              needs_docker joint-offset
              $RUN python scripts/robot/joint_offset.py "$@" ;;
+  sysid-record)         # play the identification motions on the arm and record it, for
+                        # `real2sim mujoco sysid-fit`. Every motion is played in the twin
+                        # first. --payload G: a second run holding an object of G grams.
+             needs_docker sysid-record; sim_up "$@"
+             payload=0; yes=()
+             while [ ${#REST[@]} -gt 0 ]; do
+               case "${REST[0]}" in
+                 --payload) payload="${REST[1]:?--payload needs grams}"; REST=("${REST[@]:2}") ;;
+                 --yes) yes=(--yes); REST=("${REST[@]:1}") ;;
+                 *) echo "sysid-record: unknown option ${REST[0]}" >&2; exit 2 ;;
+               esac
+             done
+             bash sim/real2sim/mujoco/run.sh sysid-plan --payload "$payload"
+             plan=plan.npz; [ "$payload" != 0 ] && plan=plan_payload.npz
+             $DC run --rm "${SIM_ENV[@]}" lerobot python scripts/robot/sysid_record.py "${yes[@]}" \
+               --plan "sim/outputs/real2sim/${R2S_DATASET:-testingt_real2sim_20260927_152936}/sysid/$plan" ;;
   calibrate) needs_docker calibrate; $RUN ./scripts/robot/calibrate.sh "$@" ;;
   login)     bash ./scripts/setup/login.sh "$@" ;;  # HF + wandb tokens -> .env.local (host-side)
   train)     native_or train_run bash scripts/robot/train.sh "$@" ;;    # LoRA fine-tune on the GPU
