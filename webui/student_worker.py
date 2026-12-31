@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Persistent worker for the mjlab BC student (a .ts export) on the SO-ARM101.
+"""Persistent worker for an mjlab camera student (a .ts export) on the SO-ARM101.
 
     python webui/student_worker.py --policy sim/outputs/mjlab/students/bc_2800.ts
 
 Same protocol as webui/openpi_worker.py -- run / eval / stop / home / quit on stdin,
 markers on stdout -- so the control panel and the Eval page drive it unchanged. Below
-the protocol it is a plain 30 Hz closed loop: read the joints and both cameras, one
-~2 ms CPU forward pass (scripts/openpi/student_policy.py), send the new joint target.
+the protocol it is a plain 30 Hz closed loop: read the joints and both cameras, ask
+scripts/openpi/student_policy.py (on the CPU), send the new joint target.
 No chunks and no task string; `actions N` is accepted and ignored.
 
 HOME is the twin's rest pose from the student's contract, not config/home_pose.json:
@@ -18,9 +18,9 @@ file (sha256) over >= GATE_TRIALS trials at >= GATE_SUCCESS: `./robot sim-eval -
 /workspace/<student>.ts --episodes 20`. The live twin renders as the real camera sees;
 bc_2800 scored 13/20 in mjlab, 0/20 there, and on the arm swept into the mug.
 
-SAFETY: the target moves at most what the env allowed, 0.1 rad per frame on the arm
-(172 deg/s: the teacher moves that fast), and stays inside the joint limits (Wrist_Roll
-inside the operator's range). Keep a hand on Stop.
+SAFETY: the target moves at most what the env allowed (the contract's clip: 1 rad/s on the
+arm, 0.1 rad per frame for the first students), and stays inside the joint limits
+(Wrist_Roll inside the operator's range). Keep a hand on Stop.
 """
 import argparse
 import hashlib
@@ -164,7 +164,7 @@ def main() -> int:
             elif cmd == "stop":
                 shutdown.set()
             elif cmd.startswith("actions "):
-                print("ACTION_STEPS_SET 1 (the student acts every frame)", flush=True)
+                print("ACTION_STEPS_SET 1 (the student keeps its own pace)", flush=True)
             elif cmd == "home":
                 shutdown.set()
                 if busy:

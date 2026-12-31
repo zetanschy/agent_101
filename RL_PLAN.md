@@ -23,7 +23,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
 | 4. Train the teacher | **done (2026-12-30)**, from nothing in 3.5 h: stages A, B and C. Stage D was skipped: `stageC/model_1499` already wins 100 of the 100 eval stages, on the same bench and with every bench different. It counts on the arm stopping after the drop |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **trained (2026-12-30)**, from nothing in 2.6 h: `students/student1/student.pt`. In mjlab it wins 293 of 300 layouts, 96 of the 100 eval stages. Next: the live twin, which has the gate |
+| 6. Camera student | **done (2026-12-30)**, trained from nothing in 2.6 h: `students/student1/student.pt`. **100 of the 100 eval stages in the live twin** (gate: 70), 96 in mjlab |
 | 7. Real arm | not started |
 
 ## Context
@@ -297,7 +297,8 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
   At 8.7M it was 293 and 292 (eval stages 98 and 100), and all failures but one (seed 1188) were on other stages: mostly chance, not hard stages. In every success the cap was still in the cup at the end.
 - **The run stopped once at 9.1M** on a number that was not finite, just after the env had reset a broken simulation. `sane` keeps such numbers from the networks; how it got past the reset is not known. It went on from the save at 8.7M.
 - **Speed:** about 1,070 decisions/s with 1,024 envs, in 21 GB of GPU memory and 12 GB of RAM.
-- **Still to do:** export, time it on the CPU (it must hold 10 Hz), and 10 Hz decisions in [student_policy.py](scripts/openpi/student_policy.py) and [student_worker.py](webui/student_worker.py).
+- **In the live twin: 100/100**, median 3.6 s, on the measured bench without variation (`students/scores/live/student1`). `dagger.py` writes `student.ts` (on the Hub, private: `zetanschy/rl_sgs_student_cap_to_cup`), which [student_policy.py](scripts/openpi/student_policy.py) runs: 10 decisions a second, three 30 Hz targets each. A decision takes 11 ms on the training PC's CPU; the arm PC's is not measured.
+- **Without Docker** (the training PC has none of the images): `sim/real2sim/live/run.sh serve`, then `sim_eval.py` in a Python with lerobot's requirements and `PYTHONPATH=sim:sim/real2sim/lerobot_plugin:thirdparty/le101/src`, `ROBOT_TYPE=real2sim`, `ROBOT_PORT=<sim.sock>`.
 
 **Gate:** at least 70/100 with `./robot sim-eval` in the live twin. Below 50, stop and look at the failures.
 

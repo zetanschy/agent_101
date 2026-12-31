@@ -1,9 +1,9 @@
-"""The mjlab BC student on a lerobot robot: the real arm (webui/student_worker.py, the
+"""An mjlab camera student on a lerobot robot: the real arm (webui/student_worker.py, the
 Eval page) or the live twin (sim_eval.py). Torch on the CPU, cv2 and numpy only.
 
 The student comes as the TorchScript export of thirdparty/mjlab's
-scripts/so101_twin/student.py (a .ts file), and everything it was trained against
-travels inside it as contract.json, so nothing here is calibrated twice:
+scripts/so101_twin/dagger.py or student.py (a .ts file), and everything it was trained
+against travels inside it as contract.json, so nothing here is calibrated twice:
 
   * FRAMES: the env rendered undistorted pinholes at the calibrated K. A robot frame is
     undistorted with the same K and distortion, then shrunk to the student's input size.
@@ -11,13 +11,16 @@ travels inside it as contract.json, so nothing here is calibrated twice:
   * ACTION: the env's IntegratedJointPositionAction, step for step: target += clip(scale
     * action), clamped to the joint (and Wrist_Roll) limits; the target goes out as the
     lerobot goal. A zero action holds the target. The target starts where the arm is.
+  * DECISIONS: `frames` 30 Hz targets each, the same step every time (dagger.py: 3, so
+    10 Hz; student.py: 1). dagger.py's student also sees its last action (`last_action`).
 
-One call per 30 Hz frame, ~2 ms on the CPU: the student is a closed loop, no chunks.
+One call per 30 Hz frame: the student is a closed loop, no chunks.
 """
 
 from __future__ import annotations
 
 import json
+import math
 
 import cv2
 import numpy as np
@@ -33,6 +36,7 @@ class StudentPolicy:
         self.scale = np.asarray(c["scale"])
         self.clip = np.asarray(c["clip"])
         self.limits = np.asarray(c["limits"])
+        self.frames = c.get("frames", 1)
         u = c["units"]
         self.offsets = np.asarray(u["offsets_deg"])
         self.grip_a, self.grip_b = u["grip_a_deg"], u["grip_b_deg_per_pct"]
@@ -49,7 +53,8 @@ class StudentPolicy:
         self.reset()
 
     def reset(self) -> None:
-        self.target = None
+        self.target, self.calls = None, 0
+        self.action = np.zeros(len(self.joints), dtype=np.float32)
 
     def to_urdf(self, v: np.ndarray) -> np.ndarray:
         return np.radians(np.r_[v[:5] + self.offsets, self.grip_a + self.grip_b * v[5]])
@@ -73,10 +78,15 @@ class StudentPolicy:
         q = self.to_urdf(np.array([obs[f"{j}.pos"] for j in self.joints], dtype=float))
         if self.target is None:
             self.target = q.copy()
-        x = [torch.from_numpy(self.frame(c, obs[c]))[None] for c in ("front", "grip")]
-        with torch.no_grad():
-            a = self.net(*x, torch.tensor(q, dtype=torch.float32)[None])[0].numpy()
-        step = np.clip(a * self.scale, self.clip[:, 0], self.clip[:, 1])
+        if self.calls % self.frames == 0:  # else the last decision goes on
+            x = [torch.from_numpy(self.frame(c, obs[c]))[None] for c in ("front", "grip")]
+            x.append(torch.tensor(q, dtype=torch.float32)[None])
+            if self.contract.get("last_action"):
+                x.append(torch.from_numpy(self.action)[None])
+            with torch.no_grad():
+                self.action = self.net(*x)[0].numpy()
+        self.calls += 1
+        step = np.clip(self.action * self.scale, self.clip[:, 0], self.clip[:, 1])
         self.target = np.clip(self.target + step, self.limits[:, 0], self.limits[:, 1])
         return {f"{j}.pos": float(v) for j, v in zip(self.joints, self.to_lerobot(self.target))}
 
@@ -90,8 +100,13 @@ if __name__ == "__main__":  # self-check: python scripts/openpi/student_policy.p
     assert np.allclose(p.to_urdf(p.to_lerobot(q)), q), "units do not round-trip"
     obs = {f"{j}.pos": float(v) for j, v in zip(p.joints, p.to_lerobot(q))}
     obs |= {c: rng.integers(0, 255, (480, 640, 3), dtype=np.uint8) for c in ("front", "grip")}
+    net, asked = p.net, []
+    p.net = lambda *x: asked.append(x) or net(*x)
     for _ in range(100):
         act = p(obs)
+    assert len(asked) == math.ceil(100 / p.frames), "one decision per `frames` calls"
+    if p.contract.get("last_action"):
+        assert not asked[0][3].any() and torch.equal(asked[2][3], net(*asked[1])), "its last action"
     t = p.to_urdf(np.array([act[f"{j}.pos"] for j in p.joints]))
     assert np.all(t >= p.limits[:, 0] - 1e-9) and np.all(t <= p.limits[:, 1] + 1e-9), t
     assert np.all(np.abs(t - q) <= 100 * np.abs(p.clip).max(1) + 1e-9)

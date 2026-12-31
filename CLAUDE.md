@@ -6,8 +6,8 @@ SO-ARM101 robot learning: a leader + follower arm, LeRobot and openpi pi0.5 in D
 calibrated MuJoCo/Isaac twin of the bench. The current project is the cap-to-mug task ("Put the
 cap into the red cup"): sim demos → real-arm DAgger/Sirius rounds → benchmarks in sim and on the
 arm. [DAGGER.md](DAGGER.md) holds every command of those rounds as run; [README.md](README.md)
-covers setup, training and the openpi vs lerobot comparison. The next experiments train the same
-task with RL, the way two papers do: [RL_PLAN.md](RL_PLAN.md).
+covers setup, training and the openpi vs lerobot comparison. The best policy now comes from RL in the
+twin, the way two papers do it: [RL_PLAN.md](RL_PLAN.md). Next, it goes on the real arm.
 
 ## Two PCs
 
@@ -32,26 +32,57 @@ the other.
   `/mnt/data/checkpoints/agent_101_mjlab`. The login is shared: before stopping a GPU job, find out
   who started it and ask.
 
-## What we are trying next: OmniReset + SGS
+## RL the papers' way: OmniReset + SGS
 
-Train cap-to-mug with RL the papers' way instead of tuning more rewards. [RL_PLAN.md](RL_PLAN.md)
-is the approved plan: links, status, time estimates, stop points and the gate of each phase. Read
-it before touching the RL task, and update its status table when a phase ends.
+Cap-to-cup is trained with RL the papers' way instead of tuning more rewards. [RL_PLAN.md](RL_PLAN.md)
+is the plan: links, status, results and the gate of each phase. Read it before touching the RL task,
+and update its status table when a phase ends.
 
+**Where it stands (2026-12-30):** the twin is frozen, and the teacher and the camera student are trained,
+both from nothing.
+
+| | What it sees | Scores, the 100 eval stages |
+|---|---|---|
+| Teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A, B, C: 3.5 h) | the cap and the cup as points | 99-100 in mjlab, the arm held still after the drop |
+| **Student `student1`** (`dagger.py`, 2.6 h) | the two cameras, the joints, its last action | 96 in mjlab, **100 in the live twin** |
+
+**Next: the real arm** (Phase 7), 20 supervised trials. The student has never seen a real picture.
+
+- **The student's file** is `student1.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
+  download it into `sim/outputs/mjlab/students/`. The checkpoints (`student.pt`, the teacher's
+  `stageC/model_1499.pt`) are on the training PC only, under `/mnt/data/checkpoints/agent_101_mjlab`
+  (`students/`, `logs/so101_cap_to_mug_sgs/`).
+- **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student1.ts --episodes 20 --name student1`,
+  which the web UI asks for before it loads a student on the arm, then `./robot real-eval`.
+- **After the drop the student holds still over the cup.** Take the cup away before sending the arm home.
+
+**What it takes from where:**
 - **From OmniReset:** many kinds of start state (cap near the goal, in the gripper, near the
-  gripper, anywhere), and the arm's identified numbers varied by about ±20% in training.
+  gripper, anywhere), and the arm's identified numbers varied by about ±20%: the student's
+  training has it, the teacher did not need it.
 - **From SGS:** one success reward (+100, failure −1, tiny motion penalties); start more often from
   the states that succeed about half the time; a point-cloud teacher, then a DAgger camera student.
 - **From the fast port** (`metamorphysics/mmp_sgs_uwlab`, SGS on one RTX 5090): its sampler
-  settings, and cheap physics first, accurate physics after. Our own fast simulator comes only
-  after the first run.
+  settings, and cheap physics first, accurate physics after. Our own fast simulator may come later
+  (Phase 5).
 - **From nothing:** no old policy and no person's demonstrations help the training. The start
   states come from the twin's geometry and from a script that does the task, which gives only
   positions, never actions (`cap_to_mug_resets.py`, `scripts/so101_twin/make_starts.py`).
-- **Order:** identify the servos and measure the objects → freeze the twin → start states → teacher
-  → camera student → real arm. No long run starts before the twin is frozen.
-- **Don't add shaping rewards** (reach, grasp, lift). If learning stalls, look at the start states
-  and the twin first. The reward-tuned teacher described below is the score to beat.
+
+**If the twin changes** (servos, objects, cameras), the start states, the teacher and the student are
+all made again, in that order.
+**Don't add shaping rewards** (reach, grasp, lift). If learning stalls, look at the start states and the
+twin first.
+
+The student is trained and scored from `thirdparty/mjlab`, with
+`env -u PYTHONPATH MUJOCO_GL=egl uv run --frozen --no-sync python` before each:
+
+```bash
+scripts/so101_twin/dagger.py --teacher <stageC>/model_1499.pt --out <students>/student1   # 10M decisions, 2.6 h on the 5090; ends by writing student.ts
+scripts/so101_twin/eval_student.py --checkpoint <students>/student1/student.pt --out <scores>/student1 --stages 300 [--vary]
+```
+
+`success/alone` in W&B is the score to trust: those envs are the student's alone and never trained on.
 
 ## How the repo is driven
 
@@ -167,7 +198,8 @@ Teacher `model_3700` at its own 3 rad/s, on the 100 stages in mjlab: 94 with the
 - Drawn layouts (`random`, the seeded stages, mjlab) use the cup, under the old name "mug". Each stage
   seed keeps its cap and mug positions.
 - Recorded episodes (`real:N`, the replays, `check_twin.py replay`) keep the steel mug they were filmed with.
-- Every policy, teacher and score named in this file belongs to the old mug.
+- Every policy, teacher and score below belongs to the old mug. Only the SGS teacher and `student1`
+  are the new cup's.
 
 Teacher 2800 was trained before this: 92/100 without the delay, 61/100 with it.
 
@@ -176,8 +208,9 @@ speed. The teacher scores below were measured before that, at up to 3 rad/s: to 
 them, use mjlab `7712cbc`.
 
 `Mjlab-CapToMug-So101-Twin-Points` is the same task with an actor that sees the cap and the mug
-as points instead of poses. `Mjlab-CapToMug-So101-Twin-Sgs` is the papers' version of it, the one
-to train next ([RL_PLAN.md](RL_PLAN.md)): it needs the start states in `ckpt/starts/red_cup.pt`.
+as points instead of poses. `Mjlab-CapToMug-So101-Twin-Sgs` is the papers' version of it, **the one
+to use** ([RL_PLAN.md](RL_PLAN.md)): it needs the start states in `ckpt/starts/red_cup.pt`. It decides
+at 10 Hz, three 30 Hz targets each. `-Sgs-Fast` has the cheap physics, `-Sgs-Dr` a bench of its own per env.
 
 The first, reward-tuned task is the **state teacher**: its actor and critic see privileged sim state,
 including finger-cap contact sensors. A two-camera student is distilled from it (see
@@ -247,6 +280,9 @@ env -u PYTHONPATH MUJOCO_GL=egl uv run --frozen --no-sync train Mjlab-CapToMug-S
 
 ### Camera dataset and the BC student
 
+The first camera student, for the old mug, replaced by `student1` above. `collect.py`'s renderer also
+draws `dagger.py`'s pictures.
+
 The student sees only what the real arm has: the front and grip RGB frames and the 6
 joint positions. It is distilled from the teacher in two steps, from `thirdparty/mjlab`
 with `env -u PYTHONPATH MUJOCO_GL=egl uv run --frozen --no-sync python` before each, and
@@ -275,7 +311,7 @@ cd ../.. && ./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/bc_d
     (joint orders, the action's scale, clip and limits, lerobot <-> URDF units, each
     camera's calibration).
 - **Benchmark:** the 100 seeded stages in the live twin through `./robot sim-eval` (57 min).
-  `eval_teacher.py` scores teachers only, in the mjlab twin at dt 1/900.
+  `eval_teacher.py` scores teachers and `eval_student.py` dagger.py's students, in the mjlab twin at dt 1/900.
   - `bc_dead3700`: 27/100. Its teacher `model_3700`: 88/100 in mjlab with the dead time.
     pi0.5 (sim_50): 82/100 on the same stages.
   - Its failures are mostly the approach and grasp (cap pushed away, mug knocked over,
@@ -296,8 +332,8 @@ cd ../.. && ./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/bc_d
     the dead time: `bc_2800_twinlook` already had 0.091 without it.
   - These checks ran from scratch scripts that are not in the repo.
 - **On the arm:** the web UI lists `sim/outputs/mjlab/students/*.ts`, and
-  `webui/student_worker.py` runs one at 30 Hz on the CPU through
-  `scripts/openpi/student_policy.py`. On the real arm it refuses to load a file the live
+  `webui/student_worker.py` runs one on the CPU through `scripts/openpi/student_policy.py`, which
+  sends a target every 30 Hz frame and decides as often as the student was trained to. On the real arm it refuses to load a file the live
   twin has not scored (same sha256) at >= 25% over >= 20 trials.
 - **Rendering:** mujoco_warp ignores material textures, so `twin.robot_spec()` gives each
   textured material its texture's mean colour; `flat=False` keeps the textures for

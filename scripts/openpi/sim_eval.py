@@ -237,7 +237,7 @@ def run(a) -> pathlib.Path:
     from lerobot.utils.robot_utils import precise_sleep
     from lerobot_robot_real2sim import Real2Sim, Real2SimConfig
     lerobot = lc.is_lerobot_checkpoint(a.policy)  # ./robot sim-eval runs that one in the lerobot image
-    student = a.policy.endswith(".ts")  # the mjlab BC student: a closed loop, no chunks
+    student = a.policy.endswith(".ts")  # an mjlab camera student: a closed loop, no chunks
 
     name = a.name or f"{pathlib.Path(a.policy.rstrip('/')).name}_seed{a.seed}_n{a.episodes}"
     out = OUT / name
@@ -267,7 +267,7 @@ def run(a) -> pathlib.Path:
     # s = the whole overlap (see lerobot_chunker.py).
     if student:
         chunker = _load("student_policy", "scripts/openpi/student_policy.py").StudentPolicy(a.policy)
-        label = "mjlab BC student"
+        label = "mjlab student"
     elif lerobot:
         chunker = lc.LerobotChunker(a.policy, robot, a.task)
         run_info["policy_info"] = chunker.describe()
@@ -509,7 +509,7 @@ def draw_map(trials, path: pathlib.Path, title: str) -> None:
     pad = 18 * (len(legend) + 3)
     canvas = np.concatenate([img, np.full((pad, img.shape[1], 3), 16, np.uint8)], 0)
     cv2.putText(canvas, title, (8, img.shape[0] + 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
-    cv2.putText(canvas, f"dot = cap start, ring = {'mug' if 'mug_xyz0' in trials[0] else 'organizer centre'} at the start, "
+    cv2.putText(canvas, f"dot = cap start, ring = {'organizer centre' if any('org_xyz0' in t for t in trials) else 'mug'} at the start, "
                 "line joins them; failures numbered by trial",
                 (8, img.shape[0] + 34), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (170, 170, 170), 1, cv2.LINE_AA)
     for k, (cause, n) in enumerate(legend):
