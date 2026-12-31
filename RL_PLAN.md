@@ -23,7 +23,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
 | 4. Train the teacher | **done (2026-12-30)**, from nothing in 3.5 h: stages A, B and C. Stage D was skipped: `stageC/model_1499` already wins 100 of the 100 eval stages, on the same bench and with every bench different. It counts on the arm stopping after the drop |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **full run going** (2026-12-30, `students/student1`, 10M decisions, about 2.6 h). The 1M test before it reached 92% |
+| 6. Camera student | **trained (2026-12-30)**, from nothing in 2.6 h: `students/student1/student.pt`. In mjlab it wins 293 of 300 layouts, 96 of the 100 eval stages. Next: the live twin, which has the gate |
 | 7. Real arm | not started |
 
 ## Context
@@ -287,9 +287,17 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 - **Pictures:** the live twin's look, by MuJoCo's own renderer in 8 processes, drawn at every decision. Students trained on the GPU renderer's flat frames scored 0/20 in the live twin.
 - **What varies:** the bench of `-Sgs-Dr` (servos, frictions, weights, encoder offsets), one per env; the lights, colours and camera mounts per episode; exposure, blur, noise and zoom per picture. `ckpt/students/what_the_student_sees.png` shows them next to real frames.
 - **After the drop** the label is to hold still, so the student learns to stop, which the teacher never did.
-- **The 1M test** (18 min): the student alone wins 92% over all starts and 88% with the cap anywhere, with everything varying; the teacher wins 96%. These are the training's start states, not the 100 stages.
+- **Results** ([eval_student.py](thirdparty/mjlab/scripts/so101_twin/eval_student.py), 10M decisions, the student driving for the whole 20 s; `students/scores/`):
+
+  | | Same bench | Every bench and look different | Black pictures |
+  |---|---|---|---|
+  | 300 layouts from rest | 293 | 294 | – |
+  | the first 100, the eval stages | 96 | 99 | 0 (at 8.7M) |
+
+  At 8.7M it was 293 and 292 (eval stages 98 and 100), and all failures but one (seed 1188) were on other stages: mostly chance, not hard stages. In every success the cap was still in the cup at the end.
+- **The run stopped once at 9.1M** on a number that was not finite, just after the env had reset a broken simulation. `sane` keeps such numbers from the networks; how it got past the reset is not known. It went on from the save at 8.7M.
 - **Speed:** about 1,070 decisions/s with 1,024 envs, in 21 GB of GPU memory and 12 GB of RAM.
-- **Still to do:** score on the 100 stages, export, time it on the CPU (it must hold 10 Hz), and 10 Hz decisions in [student_policy.py](scripts/openpi/student_policy.py) and [student_worker.py](webui/student_worker.py).
+- **Still to do:** export, time it on the CPU (it must hold 10 Hz), and 10 Hz decisions in [student_policy.py](scripts/openpi/student_policy.py) and [student_worker.py](webui/student_worker.py).
 
 **Gate:** at least 70/100 with `./robot sim-eval` in the live twin. Below 50, stop and look at the failures.
 
