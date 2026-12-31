@@ -21,7 +21,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4. Train the teacher | **stage A running** (`stageA3`, from scratch). At update 300 it wins 75% from the arm at rest and 66% from anywhere, in fast physics. Two runs before it never learned to pick up: see *What the first runs taught*, below |
+| 4. Train the teacher | **stage C running** (`stageC`; A and B done on 2026-12-30, in 2 h 15 min). After B, 99 of the 100 eval stages end with the cap dropped in the cup, and 99 with every bench different: both gates are met. Results in Phase 4 |
 | 5 to 7 | not started |
 
 ## Context
@@ -214,11 +214,30 @@ Known gap: grasp 0 A. At 1/1800 s the GPU lifts it 98% of the time; more solver 
 | A | cheap (`-Sgs-Fast`) | high, 6e-3 | the hardest original family reaches 70% |
 | B | accurate twin | high, 6e-3 | about 750 updates |
 | C | accurate twin | low, 1e-3 | about 500 updates |
-| D | accurate twin, varied per episode around the measured values | low, 1e-3 | about 1,000 updates (3–5 h) |
+| D | accurate twin, every simulation its own bench (`-Sgs-Dr`) | low, 1e-3 | about 300 updates, or none: see the results |
 
 All stages use 131K steps per update, action noise kept between 0.1 and 2 (the arm's speed limit), and the paper's network and learning rate (512-256-128-64, 1e-4). The port's fifth stage is skipped: it took 37% of the time for no clear gain.
 
-Stage D is what makes it ready for the real arm: stiffness, torque limit, damping, friction, masses and joint offset vary, using mjlab's `envs/mdp/dr` functions. Ranges start from [live/dr.py](sim/real2sim/live/dr.py) and shrink where Phase 1 measured the value. The two unknown weights get their full range: cup 5–18 g, cap 1.5–3 g. OmniReset uses ±20% around its identified arm.
+Stage D is what makes it ready for the real arm. Each of the 16,384 simulations draws its own bench once (`_variation` in `cap_to_mug_cfgs.py`, with mjlab's `envs/mdp/dr`):
+- **±20% around the identified numbers,** as OmniReset: servo stiffness, damping, friction, armature.
+- **The ranges of [live/dr.py](sim/real2sim/live/dr.py)** for the rest: torque limit ±15%, joint reading error ±1°, friction of the fingers, cap, cup and table ±30%.
+- **The two unknown weights in full:** cup 5–18 g, cap 1.5–3 g.
+- **Not varied:** the sizes of the cap (its height is known to ±2.3 mm) and the cup, the table's height, and the servos' dead zone.
+
+**Results** (2026-12-30, accurate physics)
+
+| | A, update 500 | B, update 800 | B, update 1000 | B, update 1000, every bench different |
+|---|---|---|---|---|
+| Arm in a random pose, exploration noise on | 86% | 94% | 96% | 94% |
+| Arm at rest, exploration noise on | 93% | 98% | 98% | 97% |
+| 100 eval stages: the cap dropped in the cup | – | 99 | 99 | 99 |
+| 100 eval stages: it stays in for 1 s, the arm still after the drop | – | 100 | 100 | 99 |
+| 100 eval stages: the same, the policy still driving | – | 92 and 95 | 85 | – |
+
+- **The fast physics did not flatter the policy:** stage A's last checkpoint does slightly better in the accurate one (anywhere 82% → 86%, at rest 89% → 93%).
+- **After the drop the policy must stop.** Its episodes ended there, so what it does next is untrained and tips the cup. A script takes over, and the real arm needs a way to notice the drop.
+- **The unknown weights hardly matter:** 94–96% from the table over the whole range of either. The lowest is 93%, with the most slippery fingers.
+- **The old teachers** kept the cap in the cup in 51–55% of the same 300 layouts; this one in 82–93% while still driving, and 99–100% when it stops.
 
 **Stop points in stage A** (times at today's speed). Success should rise near goal first, then held, near object, anywhere.
 
