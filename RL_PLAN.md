@@ -21,8 +21,10 @@ What we are about to try, why, and what each phase must reach before the next on
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4. Train the teacher | **stage C running** (`stageC`; A and B done on 2026-12-30, in 2 h 15 min). After B, 99 of the 100 eval stages end with the cap dropped in the cup, and 99 with every bench different: both gates are met. Results in Phase 4 |
-| 5 to 7 | not started |
+| 4. Train the teacher | **done (2026-12-30)**, from nothing in 3.5 h: stages A, B and C. Stage D was skipped: `stageC/model_1499` already wins 100 of the 100 eval stages, on the same bench and with every bench different. It counts on the arm stopping after the drop |
+| 5. Our own fast simulator | not started |
+| 6. Camera student | **full run going** (2026-12-30, `students/student1`, 10M decisions, about 2.6 h). The 1M test before it reached 92% |
+| 7. Real arm | not started |
 
 ## Context
 
@@ -214,7 +216,7 @@ Known gap: grasp 0 A. At 1/1800 s the GPU lifts it 98% of the time; more solver 
 | A | cheap (`-Sgs-Fast`) | high, 6e-3 | the hardest original family reaches 70% |
 | B | accurate twin | high, 6e-3 | about 750 updates |
 | C | accurate twin | low, 1e-3 | about 500 updates |
-| D | accurate twin, every simulation its own bench (`-Sgs-Dr`) | low, 1e-3 | about 300 updates, or none: see the results |
+| D | accurate twin, every simulation its own bench (`-Sgs-Dr`) | low, 1e-3 | **skipped:** stage C already met its goal |
 
 All stages use 131K steps per update, action noise kept between 0.1 and 2 (the arm's speed limit), and the paper's network and learning rate (512-256-128-64, 1e-4). The port's fifth stage is skipped: it took 37% of the time for no clear gain.
 
@@ -226,18 +228,18 @@ Stage D is what makes it ready for the real arm. Each of the 16,384 simulations 
 
 **Results** (2026-12-30, accurate physics)
 
-| | A, update 500 | B, update 800 | B, update 1000 | B, update 1000, every bench different |
+| | A, update 500 | B, update 1000 | C, final | C, final, every bench different |
 |---|---|---|---|---|
-| Arm in a random pose, exploration noise on | 86% | 94% | 96% | 94% |
-| Arm at rest, exploration noise on | 93% | 98% | 98% | 97% |
-| 100 eval stages: the cap dropped in the cup | – | 99 | 99 | 99 |
-| 100 eval stages: it stays in for 1 s, the arm still after the drop | – | 100 | 100 | 99 |
-| 100 eval stages: the same, the policy still driving | – | 92 and 95 | 85 | – |
+| Arm in a random pose, exploration noise on | 86% | 96% | 96% | 97% |
+| Arm at rest, exploration noise on | 93% | 98% | 97% | 98% |
+| 100 eval stages: the cap dropped in the cup | – | 99 | 100 | 100 |
+| 100 eval stages: it stays in for 1 s, the arm still after the drop | – | 100 | **100** | **100** |
+| 100 eval stages: the same, the policy still driving | – | 85 | – | – |
 
 - **The fast physics did not flatter the policy:** stage A's last checkpoint does slightly better in the accurate one (anywhere 82% → 86%, at rest 89% → 93%).
 - **After the drop the policy must stop.** Its episodes ended there, so what it does next is untrained and tips the cup. A script takes over, and the real arm needs a way to notice the drop.
-- **The unknown weights hardly matter:** 94–96% from the table over the whole range of either. The lowest is 93%, with the most slippery fingers.
-- **The old teachers** kept the cap in the cup in 51–55% of the same 300 layouts; this one in 82–93% while still driving, and 99–100% when it stops.
+- **The unknown weights hardly matter:** 96–98% from the table over the whole range of everything that varies.
+- **The old teachers** kept the cap in the cup in 51–55% of the same 300 layouts; this one in 82–93% while still driving (stage B), and 100% when it stops.
 
 **Stop points in stage A** (times at today's speed). Success should rise near goal first, then held, near object, anywhere.
 
@@ -278,11 +280,18 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 
 ## Phase 6: camera student, the SGS way
 
-- **Network:** one ResNet-18 per camera (front and grip), plus joints, gripper pose and previous action. While training it also predicts the cap and cup positions, as UWLab's code does. First time it on the CPU, where it must hold 10 Hz.
-- **Data:** the student drives half of the envs and the teacher labels every step. Changes go in [collect.py](thirdparty/mjlab/scripts/so101_twin/collect.py), [student.py](thirdparty/mjlab/scripts/so101_twin/student.py), and in [student_policy.py](scripts/openpi/student_policy.py) and [student_worker.py](webui/student_worker.py) for the 10 Hz decisions.
-- **One difference from the paper:** we work in rounds (collect, train, score) with our existing renderer, instead of rendering every training step on the GPU. Students trained on the GPU renderer's flat frames scored 0/20 in the live twin.
+[dagger.py](thirdparty/mjlab/scripts/so101_twin/dagger.py) trains it from nothing (its docstring has the command).
 
-**Gate:** at least 70/100 with `./robot sim-eval` in the live twin. Below 50 after three rounds, stop and look at the failures.
+- **DAgger, as SGS and UWLab:** the student drives half of the envs and the teacher the other half; every decision is labelled with what the teacher would have done. A 16th of the envs are the student's alone and never trained on: `success/alone` in W&B is the score to trust.
+- **Network:** one ResNet-18 per camera (front 224×168, grip 160×120) from ImageNet's weights, plus the joint readings and the last action. While training it also tells, from the pictures alone, where the cap and the cup are, as UWLab's.
+- **Pictures:** the live twin's look, by MuJoCo's own renderer in 8 processes, drawn at every decision. Students trained on the GPU renderer's flat frames scored 0/20 in the live twin.
+- **What varies:** the bench of `-Sgs-Dr` (servos, frictions, weights, encoder offsets), one per env; the lights, colours and camera mounts per episode; exposure, blur, noise and zoom per picture. `ckpt/students/what_the_student_sees.png` shows them next to real frames.
+- **After the drop** the label is to hold still, so the student learns to stop, which the teacher never did.
+- **The 1M test** (18 min): the student alone wins 92% over all starts and 88% with the cap anywhere, with everything varying; the teacher wins 96%. These are the training's start states, not the 100 stages.
+- **Speed:** about 1,070 decisions/s with 1,024 envs, in 21 GB of GPU memory and 12 GB of RAM.
+- **Still to do:** score on the 100 stages, export, time it on the CPU (it must hold 10 Hz), and 10 Hz decisions in [student_policy.py](scripts/openpi/student_policy.py) and [student_worker.py](webui/student_worker.py).
+
+**Gate:** at least 70/100 with `./robot sim-eval` in the live twin. Below 50, stop and look at the failures.
 
 ## Phase 7: real arm
 
