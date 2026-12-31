@@ -38,32 +38,30 @@ Cap-to-cup is trained with RL the papers' way instead of tuning more rewards. [R
 is the plan: links, status, results and the gate of each phase. Read it before touching the RL task,
 and update its status table when a phase ends.
 
-**Where it stands (2026-12-31):** the first teacher and camera student, both trained from nothing, **have to
-be trained again**. The twin's gripper closed 2.3x faster than the real one. `student1` learned that and won
-**2 of 10 on the real arm**; with the gripper corrected it wins 0 of 10 in the live twin too.
+**Where it stands (2026-12-31):** the teacher and the camera student were trained again from nothing, in the
+twin with the real gripper speed. The first student, `student1`, had learned a gripper 2.3x too fast and won
+**2 of 10 on the real arm**. **`student2` has not been on the arm yet.**
 
-**Next, on the training PC:** make the start states again (`make_starts.py`, 7 min; the old bank is refused), then
-the teacher (stages A, B, C) and the student (`dagger.py`), then 20 supervised trials on the arm.
+**Next, on the arm PC:** 20 supervised trials of `student2`.
 
-Scores in the twin with the fast gripper:
+Scores in the corrected twin:
 
-| | What it sees | Scores, the 100 eval stages |
+| | What it sees | Scores |
 |---|---|---|
-| Teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A, B, C: 3.5 h) | the cap and the cup as points | 99-100 in mjlab, the arm held still after the drop |
-| **Student `student1`** (`dagger.py`, 2.6 h) | the two cameras, the joints, its last action | 96 in mjlab, **100 in the live twin** |
+| Teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A to D, `jaw_stageD2/model_2000`) | the cap and the cup as points | 510 of 512 layouts in mjlab, the arm held still after the drop |
+| **Student `student2`** (`dagger.py`, 2.8 h) | the two cameras, the joints, its last action | the 100 eval stages: 93 in mjlab, **98 in the live twin** (`student1`: 0 in mjlab) |
 
-- **The student's file** is `student1.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
-  download it into `sim/outputs/mjlab/students/`. The checkpoints (`student.pt`, the teacher's
-  `stageC/model_1499.pt`) are on the training PC only, under `/mnt/data/checkpoints/agent_101_mjlab`
+- **The student's file** is `student2.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
+  download it into `sim/outputs/mjlab/students/`. The checkpoints are on the training PC only, under `/mnt/data/checkpoints/agent_101_mjlab`
   (`students/`, `logs/so101_cap_to_mug_sgs/`).
-- **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student1.ts --episodes 20 --name student1`,
+- **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student2.ts --episodes 20 --name student2`,
   which the web UI asks for before it loads a student on the arm, then `./robot real-eval`.
 - **After the drop the student holds still over the cup.** Take the cup away before sending the arm home.
 
 **What it takes from where:**
 - **From OmniReset:** many kinds of start state (cap near the goal, in the gripper, near the
-  gripper, anywhere), and the arm's identified numbers varied by about ±20%: the student's
-  training has it, the teacher did not need it.
+  gripper, anywhere), and the arm's identified numbers varied by about ±20%, the gripper's ×0.5 to ×2:
+  the teacher's stage D and the student's training have it.
 - **From SGS:** one success reward (+100, failure −1, tiny motion penalties); start more often from
   the states that succeed about half the time; a point-cloud teacher, then a DAgger camera student.
 - **From the fast port** (`metamorphysics/mmp_sgs_uwlab`, SGS on one RTX 5090): its sampler
@@ -82,8 +80,8 @@ The student is trained and scored from `thirdparty/mjlab`, with
 `env -u PYTHONPATH MUJOCO_GL=egl uv run --frozen --no-sync python` before each:
 
 ```bash
-scripts/so101_twin/dagger.py --teacher <stageC>/model_1499.pt --out <students>/student1   # 10M decisions, 2.6 h on the 5090; ends by writing student.ts
-scripts/so101_twin/eval_student.py --checkpoint <students>/student1/student.pt --out <scores>/student1 --stages 300 [--vary]
+scripts/so101_twin/dagger.py --teacher <teacher>/model_2000.pt --out <students>/student2   # 10M decisions, 2.6 h on the 5090; ends by writing student.ts
+scripts/so101_twin/eval_student.py --checkpoint <students>/student2/student.pt --out <scores>/student2 --stages 300 [--vary]
 ```
 
 `success/alone` in W&B is the score to trust: those envs are the student's alone and never trained on.
@@ -205,7 +203,7 @@ Every policy trained in the twin before that expects the fast one, and every sco
 - Drawn layouts (`random`, the seeded stages, mjlab) use the cup, under the old name "mug". Each stage
   seed keeps its cap and mug positions.
 - Recorded episodes (`real:N`, the replays, `check_twin.py replay`) keep the steel mug they were filmed with.
-- Every policy, teacher and score below belongs to the old mug. Only the SGS teacher and `student1`
+- Every policy, teacher and score below belongs to the old mug. Only the SGS teachers and their students
   are the new cup's.
 
 Teacher 2800 was trained before this: 92/100 without the delay, 61/100 with it.
@@ -287,7 +285,7 @@ env -u PYTHONPATH MUJOCO_GL=egl uv run --frozen --no-sync train Mjlab-CapToMug-S
 
 ### Camera dataset and the BC student
 
-The first camera student, for the old mug, replaced by `student1` above. `collect.py`'s renderer also
+The first camera student, for the old mug, replaced by `student2` above. `collect.py`'s renderer also
 draws `dagger.py`'s pictures.
 
 The student sees only what the real arm has: the front and grip RGB frames and the 6

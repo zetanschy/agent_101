@@ -150,8 +150,8 @@ class Applier:
         G = mujoco.mjtObj.mjOBJ_GEOM
         geoms = {name(G, i): i for i in range(m.ngeom)}
         self.key = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_LIGHT, "key")
-        self.mat = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_MATERIAL, "look_table")
-        self.mat_geom = geoms.get("mat_visual")
+        # the look's table, whose geom colour hides its material's; without the look, the plain mat
+        self.mat_geom = geoms.get("look_table", geoms.get("mat_visual"))
         self.caps = [geoms[f"{o['name']}_visual"] for o in b.objects if o["kind"] == "cap" and f"{o['name']}_visual" in geoms]
         self.mug_geoms = [geoms[g] for g in ("mug_body_visual", "mug_handle_visual") if g in geoms]
         printed = np.array(mdl.COLORS["printed"][:3])
@@ -174,7 +174,7 @@ class Applier:
                        "mug": [o["body"] for o in b.objects if o["kind"] == "mug" and "body" in o]}
         self.nom = {
             "light_diffuse": m.light_diffuse.copy(), "light_dir": m.light_dir.copy(),
-            "ambient": m.vis.headlight.ambient.copy(), "mat_rgba": m.mat_rgba.copy(), "geom_rgba": m.geom_rgba.copy(),
+            "ambient": m.vis.headlight.ambient.copy(), "geom_rgba": m.geom_rgba.copy(),
             "cam_pos": m.cam_pos.copy(), "cam_quat": m.cam_quat.copy(),
             "gainprm": m.actuator_gainprm.copy(), "biasprm": m.actuator_biasprm.copy(),
             "forcerange": m.actuator_forcerange.copy(), "damping": m.dof_damping.copy(),
@@ -186,7 +186,7 @@ class Applier:
         """Returns the engine-side extras: {dead_time, deadband (rad, 6), bias (rad, 6), noise (rad),
         friction_gain (6; the engine sets the friction every frame, it follows the load)}."""
         m, n = self.b.model, self.nom
-        for k, attr in (("light_diffuse", m.light_diffuse), ("light_dir", m.light_dir), ("mat_rgba", m.mat_rgba),
+        for k, attr in (("light_diffuse", m.light_diffuse), ("light_dir", m.light_dir),
                         ("geom_rgba", m.geom_rgba), ("cam_pos", m.cam_pos), ("cam_quat", m.cam_quat),
                         ("gainprm", m.actuator_gainprm), ("biasprm", m.actuator_biasprm),
                         ("forcerange", m.actuator_forcerange), ("damping", m.dof_damping),
@@ -205,10 +205,8 @@ class Applier:
                 d2 = _quat_mul(_quat_mul(q, np.r_[0, d]), q * [1, -1, -1, -1])[1:]
                 m.light_dir[self.key] = d2 / np.linalg.norm(d2)
             m.vis.headlight.ambient[:] = n["ambient"] * v["ambient_gain"]
-            if self.mat >= 0:
-                m.mat_rgba[self.mat, :3] = np.clip(n["mat_rgba"][self.mat, :3] * v["mat_gain"], 0, 1)
-            if self.mat_geom is not None:
-                m.geom_rgba[self.mat_geom, :3] = np.clip(n["geom_rgba"][self.mat_geom, :3] * v["mat_gain"], 0, 1)
+            if self.mat_geom is not None:  # above 1 it brightens the texture
+                m.geom_rgba[self.mat_geom, :3] = n["geom_rgba"][self.mat_geom, :3] * v["mat_gain"]
             for i in self.caps:
                 m.geom_rgba[i, :3] = v["cap_rgb"]
             for i in self.mug_geoms:

@@ -21,10 +21,10 @@ What we are about to try, why, and what each phase must reach before the next on
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **Corrected on 2026-12-31:** the gripper closed 2.3x too fast (4.2 rad/s, really 1.85). Frozen again with that |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4. Train the teacher | **to do again, with new start states** (the gripper). The first one: 2026-12-30, from nothing in 3.5 h: stages A, B and C. Stage D was skipped: `stageC/model_1499` already wins 100 of the 100 eval stages, on the same bench and with every bench different. It counts on the arm stopping after the drop |
+| 4. Train the teacher | **done again** (2026-12-31), from nothing, with new start states and the real gripper speed: stages A to D, `jaw_stageD2/model_2000`. 510 of 512 layouts on the same bench. It counts on the arm stopping after the drop |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **to do again**, after the teacher. The first one: 2026-12-30, trained from nothing in 2.6 h: `students/student1/student.pt`. **100 of the 100 eval stages in the live twin** (gate: 70), 96 in mjlab |
-| 7. Real arm | first try, 2026-12-31: **2 of 10**, because of the gripper (Phase 7) |
+| 6. Camera student | **done again** (2026-12-31), from nothing: `students/student2/student.pt`. **98 of the 100 eval stages in the live twin** (gate: 70), 93 in mjlab, 100 in mjlab with pictures that look like the real ones and arrive as late |
+| 7. Real arm | first try, 2026-12-31: **2 of 10**, because of the gripper (Phase 7). **Next: `student2` on the arm** |
 
 ## Context
 
@@ -218,17 +218,29 @@ Known gap: grasp 0 A. At 1/1800 s the GPU lifts it 98% of the time; more solver 
 | A | cheap (`-Sgs-Fast`) | high, 6e-3 | the hardest original family reaches 70% |
 | B | accurate twin | high, 6e-3 | about 750 updates |
 | C | accurate twin | low, 1e-3 | about 500 updates |
-| D | accurate twin, every simulation its own bench (`-Sgs-Dr`) | low, 1e-3 | **skipped:** stage C already met its goal |
+| D | accurate twin, every simulation its own bench (`-Sgs-Dr`) | low, 1e-3 | about 300 updates; the first teacher skipped it |
 
 All stages use 131K steps per update, action noise kept between 0.1 and 2 (the arm's speed limit), and the paper's network and learning rate (512-256-128-64, 1e-4). The port's fifth stage is skipped: it took 37% of the time for no clear gain.
 
 Stage D is what makes it ready for the real arm. Each of the 16,384 simulations draws its own bench once (`_variation` in `cap_to_mug_cfgs.py`, with mjlab's `envs/mdp/dr`):
 - **±20% around the identified numbers,** as OmniReset: servo stiffness, damping, friction, armature.
+- **The gripper's stiffness and damping ×0.5 to ×2,** as OmniReset, since 2026-12-31: its top speed then goes from 0.9 to 3.2 rad/s (the real one: 1.85).
 - **The ranges of [live/dr.py](sim/real2sim/live/dr.py)** for the rest: torque limit ±15%, joint reading error ±1°, friction of the fingers, cap, cup and table ±30%.
 - **The two unknown weights in full:** cup 5–18 g, cap 1.5–3 g.
 - **Not varied:** the sizes of the cap (its height is known to ±2.3 mm) and the cup, the table's height, and the servos' dead zone.
 
-**Results** (2026-12-30, accurate physics)
+**Results of the second teacher** (2026-12-31, the real gripper speed; 512 layouts from rest, the arm still after the drop)
+
+| | C | D | D2 |
+|---|---|---|---|
+| Same bench | – | 511 | 510 |
+| Every bench different, the gripper ×0.5 to ×2 | 488 | 502 | – |
+| Inside `dagger.py`, every bench different | – | 90.8% | **96.6%** |
+
+- **D2 repairs a mismatch, `student1` had it too:** `dagger.py` cuts the teacher's actions at the speed limit, and the teacher, which sees its last action, had never seen a cut one. The task now cuts that observation (`cap_to_mug_cfgs.py`), and D2 is 200 more updates of D with it.
+- **What is left:** mostly the cup tipping within 0.5 s of the drop. Training ends the moment the cap lands, so nothing teaches a gentle release.
+
+**Results of the first teacher** (2026-12-30, accurate physics, the gripper 2.3x too fast)
 
 | | A, update 500 | B, update 1000 | C, final | C, final, every bench different |
 |---|---|---|---|---|
@@ -289,7 +301,22 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 - **Pictures:** the live twin's look, by MuJoCo's own renderer in 8 processes, drawn at every decision. Students trained on the GPU renderer's flat frames scored 0/20 in the live twin.
 - **What varies:** the bench of `-Sgs-Dr` (servos, frictions, weights, encoder offsets), one per env; the lights, colours and camera mounts per episode; exposure, blur, noise and zoom per picture. `ckpt/students/what_the_student_sees.png` shows them next to real frames.
 - **After the drop** the label is to hold still, so the student learns to stop, which the teacher never did.
-- **Results** ([eval_student.py](thirdparty/mjlab/scripts/so101_twin/eval_student.py), 10M decisions, the student driving for the whole 20 s; `students/scores/`):
+- **Results of `student2`** (2026-12-31, 10M decisions, 20 s per try; `students/scores/student2*`). Both columns have the real gripper speed:
+
+  | | `student1` | `student2` |
+  |---|---|---|
+  | Same bench, 300 layouts | 2 (eval stages 0) | 278 (eval stages 93) |
+  | Every bench and look different, 300 layouts | 24 (eval stages 13) | 288 (eval stages 95) |
+  | Pictures like the real ones, and as late; the eval stages | 42 | **100** |
+  | Live twin, the eval stages | 0 of 10 | **98** |
+
+  - **21 of its 22 failures on the same bench are the cup knocked over at the drop,** the teacher's own weakness; so are both in the live twin.
+  - **The delay helps, the look costs nothing:** 100 with late pictures only, 97 with the real look only, 93 with neither. Its training pictures were 0 to 3 frames late, so none late is the edge of what it knows.
+  - "Like the real ones": the cables, the cream arm, the darker table and the white cup of the 10 real trials, 2.3 (front) and 1.4 (grip) frames late. It is a scratch test, not in the repo.
+  - **In the 10 trials' real pictures it places the cap no better than `student1`:** 6.3 mm off against 5.1.
+- **What is new in `student2`'s training:** random textures and colours for the table, the arm, the cap and the cup, and cables ([looks.py](thirdparty/mjlab/scripts/so101_twin/looks.py)); pictures up to 3 frames late, drawn per episode.
+- **A first `student2` was lost at 7.75M** to one training step that was not finite, cause unknown. `dagger.py` now skips such a step, and never saves a broken network over a good one.
+- **Results of `student1`,** with the gripper 2.3x too fast ([eval_student.py](thirdparty/mjlab/scripts/so101_twin/eval_student.py), 10M decisions, the student driving for the whole 20 s; `students/scores/`):
 
   | | Same bench | Every bench and look different | Black pictures |
   |---|---|---|---|
