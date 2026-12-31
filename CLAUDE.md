@@ -38,15 +38,19 @@ Cap-to-cup is trained with RL the papers' way instead of tuning more rewards. [R
 is the plan: links, status, results and the gate of each phase. Read it before touching the RL task,
 and update its status table when a phase ends.
 
-**Where it stands (2026-12-30):** the twin is frozen, and the teacher and the camera student are trained,
-both from nothing.
+**Where it stands (2026-12-31):** the first teacher and camera student, both trained from nothing, **have to
+be trained again**. The twin's gripper closed 2.3x faster than the real one. `student1` learned that and won
+**2 of 10 on the real arm**; with the gripper corrected it wins 0 of 10 in the live twin too.
+
+**Next, on the training PC:** make the start states again (`make_starts.py`, 7 min; the old bank is refused), then
+the teacher (stages A, B, C) and the student (`dagger.py`), then 20 supervised trials on the arm.
+
+Scores in the twin with the fast gripper:
 
 | | What it sees | Scores, the 100 eval stages |
 |---|---|---|
 | Teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A, B, C: 3.5 h) | the cap and the cup as points | 99-100 in mjlab, the arm held still after the drop |
 | **Student `student1`** (`dagger.py`, 2.6 h) | the two cameras, the joints, its last action | 96 in mjlab, **100 in the live twin** |
-
-**Next: the real arm** (Phase 7), 20 supervised trials. The student has never seen a real picture.
 
 - **The student's file** is `student1.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
   download it into `sim/outputs/mjlab/students/`. The checkpoints (`student.pt`, the teacher's
@@ -191,6 +195,9 @@ step loops, mjlab in the `servo_friction` event. Isaac uses a constant at the me
 **The servos changed on 2026-12-30** (`mujoco/README.md` section 2). Every score in this file and
 every recording made in the twin before that belongs to the old ones: score again before comparing.
 Teacher `model_3700` at its own 3 rad/s, on the 100 stages in mjlab: 94 with the old, 84 with the new.
+
+**The gripper's servo changed on 2026-12-31** (`sysid.fit_jaw`, same section): 4.2 → 1.7 rad/s, as the real one.
+Every policy trained in the twin before that expects the fast one, and every score here is from before.
 
 **The mug is a new cup since 2026-12-30:** the red party cup, 90.5 mm high, 68.5 mm at the lip,
 42 mm at the foot, no handle (`sim/real2sim/red_cup.py`). Its 5 g and 1 mm wall are assumed

@@ -57,11 +57,11 @@
     "effort_limit": 2.84839
    },
    "Jaw": {
-    "source": "fitted: servo_fit.identify, action -> observation.state on episodes [0, 1], contacts off; kp = the shared arm kp (same servo; unloaded, the Jaw only fixes ratios), kd/damping/armature/frictionloss fitted on its free frames; RMSE train 0.19/0.17 deg, held-out ep2 0.89 deg; effort_limit fitted: grip_hold (the clamp seen on the ep2 A' and B holds)",
+    "source": "fitted: MUJOCO sysid.fit_jaw on the gripper motion of rec_20261230_052118_nowall.npz: kd, damping, armature; kept, from real squeezes and teleop: kp, effort_limit, frictionloss (grip_hold, servo_fit)",
     "kp": 9.35371,
-    "kd": 0.7658,
-    "damping": 0.0611259,
-    "armature": 0.00651803,
+    "kd": 0.262667,
+    "damping": 0.645236,
+    "armature": 0.0258608,
     "frictionloss": 0.0671689,
     "load_friction": 0.0,
     "effort_limit": 1.15514,
@@ -190,14 +190,14 @@
      ]
     },
     "gripper": {
-     "source": "measured: sysid.score, deg (not fitted)",
+     "source": "measured: sysid.score, deg (fitted)",
      "rmse_deg": [
-      0.291,
+      0.281,
       0.107,
       0.469,
-      0.198,
+      0.195,
       0.106,
-      4.225
+      0.502
      ],
      "before_deg": [
       0.312,
@@ -216,7 +216,7 @@
       0.514,
       0.249,
       0.19,
-      0.248
+      0.201
      ],
      "before_deg": [
       0.26,

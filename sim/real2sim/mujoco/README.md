@@ -200,7 +200,8 @@ speed. The wrist camera touched the wall behind the arm at 87.4 s, so the reads 
   the action; the old fit counted that as the servo's.
 - **The clamp** is measured: kp over the duty the load register shows per radian of error, the
   same on shoulder, elbow and wrist.
-- **The Jaw** keeps its old numbers. Its free opening and closing is 0.5° worse (3.7° → 4.2°).
+- **The Jaw** has its own fit since 2026-12-31 (`fit_jaw`, below). Until then it kept its teleop
+  numbers, which closed it 2.3x too fast.
 - **Not tested:** a weighed object (`--payload`), so the friction law is only checked against the
   arm's own weight.
 
@@ -209,7 +210,26 @@ speed. The wrist camera touched the wall behind the arm at 87.4 s, so the reads 
 | random waypoints | 0.60° | **0.44°** |
 | teleop ep2 | 0.64° | 0.67° |
 
-### The first identification, from teleop (`servo_fit.py`): still the Jaw's
+### The gripper's speed (`sysid.fit_jaw`, 2026-12-31)
+
+The first policy trained in the twin, `student1`, won 100 of 100 stages here and 2 of 10 on the arm.
+The same recording has 18 s of free opening and closing, which was scored but not fitted:
+
+| | kd | damping | armature | top speed | 53° close, to 90% | RMSE |
+|---|---|---|---|---|---|---|
+| real | | | | 1.85 rad/s | 567 ms | |
+| before (teleop) | 0.766 | 0.061 | 0.0065 | 4.2 rad/s | 315 ms | 4.23° |
+| **now** | **0.263** | **0.645** | **0.0259** | **1.7 rad/s** | **567 ms** | **0.50°** |
+
+- The damping and armature come out near the arm joints' own: it is the same servo, at half the
+  torque limit. Teleop never closed it at full power, so its damping could not show.
+- kp, clamp, friction and flex are kept: they come from real squeezes, and free motion cannot tell them apart.
+- **Not fitted to it:** the Jaw on teleop ep2's free frames, 1.41° → 0.66° (ep0 0.73° → 0.70°, ep1
+  0.61° → 0.46°); the six recorded real picks are still lifted and end in the mug.
+- **It explains the arm:** in the corrected twin `student1` wins 0 of 10 of the stages it won before. It
+  takes a gripper still closing for a miss, opens it and tries again, as in the real videos.
+
+### The first identification, from teleop (`servo_fit.py`): still the Jaw's kp, clamp and friction
 
 - Input and target: action → observation.state, with contacts off.
 - Train on episodes 0 and 1; episode 2 is held out.

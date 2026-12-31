@@ -109,14 +109,16 @@ def cmd_sysid_fit(a) -> int:
     _say(f"\n  {'':22s} {'before':>9s} {'now':>9s}")
     for n, x, y in zip(sysid.NAMES, old, new):
         _say(f"  {n:22s} {x:9.4f} {y:9.4f}" + ("   kept: the starts disagreed" if n in res["kept"] else ""))
+    for n in ("kd", "damping", "armature"):
+        _say(f"  {'gripper ' + n:22s} {getattr(res['old'].joint('Jaw'), n):9.4f} {getattr(res['new'].joint('Jaw'), n):9.4f}")
     _say(f"  {'arm torque limit':22s} {res['old'].joint('Pitch').effort:9.4f} {res['new'].joint('Pitch').effort:9.4f}"
          f"   at {res['volts']:.1f} V")
     _say("\n  sim minus real, RMS deg (" + " ".join(sysid.URDF_JOINTS) + ")")
     for n in res["scores"]["new"]:
-        tag = "held out" if n in sysid.HELD_OUT else "fitted" if n != "gripper" else "-"
+        tag = "held out" if n in sysid.HELD_OUT else "fitted"
         _say(f"  {n:11s} {tag:8s} before " + " ".join(f"{v:5.2f}" for v in res["scores"]["old"][n]) + "   now "
              + " ".join(f"{v:5.2f}" for v in res["scores"]["new"][n]))
-    _say("\nPASS: better on the held-out motions and no worse on the old teleoperation" if res["passes"] else
+    _say("\nPASS: better on the held-out motions, no worse on the old teleoperation or on the gripper" if res["passes"] else
          "\nFAIL: not better than the current servos on what was held out")
     if a.write and not res["passes"]:
         return 1

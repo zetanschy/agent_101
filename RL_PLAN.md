@@ -15,16 +15,16 @@ What we are about to try, why, and what each phase must reach before the next on
 
 **Status** (update it when a phase ends)
 
-| Phase | State on 2026-12-30 |
+| Phase | State on 2026-12-31 |
 |---|---|
 | 0. Get ready: both repos in step | done |
-| 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **The twin is frozen** (this repo at `13a7bc5`, mjlab at `13e6b6a`) |
+| 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **Corrected on 2026-12-31:** the gripper closed 2.3x too fast (4.2 rad/s, really 1.85). Frozen again with that |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4. Train the teacher | **done (2026-12-30)**, from nothing in 3.5 h: stages A, B and C. Stage D was skipped: `stageC/model_1499` already wins 100 of the 100 eval stages, on the same bench and with every bench different. It counts on the arm stopping after the drop |
+| 4. Train the teacher | **to do again, with new start states** (the gripper). The first one: 2026-12-30, from nothing in 3.5 h: stages A, B and C. Stage D was skipped: `stageC/model_1499` already wins 100 of the 100 eval stages, on the same bench and with every bench different. It counts on the arm stopping after the drop |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **done (2026-12-30)**, trained from nothing in 2.6 h: `students/student1/student.pt`. **100 of the 100 eval stages in the live twin** (gate: 70), 96 in mjlab |
-| 7. Real arm | not started |
+| 6. Camera student | **to do again**, after the teacher. The first one: 2026-12-30, trained from nothing in 2.6 h: `students/student1/student.pt`. **100 of the 100 eval stages in the live twin** (gate: 70), 96 in mjlab |
+| 7. Real arm | first try, 2026-12-31: **2 of 10**, because of the gripper (Phase 7) |
 
 ## Context
 
@@ -161,7 +161,9 @@ From OmniReset we take what comes after: training varies the fitted numbers by a
 
 **1c. Fit** (on the arm PC, CPU only) with [sysid.py](sim/real2sim/mujoco/sysid.py), run as `./robot real2sim mujoco sysid-fit`: it starts from several guesses, and any number the guesses disagree on keeps its old value. We do not copy NVIDIA's numbers: their shoulder-lift stiffness is 47.8 N·m/rad, yet their tutorial scales it by 0.22 (about 10.5) to match their own arm. Ours is 8.04.
 
-**Done 2026-12-30** ([numbers](sim/real2sim/mujoco/README.md)): waypoints 0.60° → 0.44°, teleop episode 2 0.64° → 0.67°. Dry friction turned out to grow with the load. The weighed-object run was skipped, and the jaw keeps its old numbers.
+**Done 2026-12-30** ([numbers](sim/real2sim/mujoco/README.md)): waypoints 0.60° → 0.44°, teleop episode 2 0.64° → 0.67°. Dry friction turned out to grow with the load. The weighed-object run was skipped.
+
+**The gripper, 2026-12-31:** it had kept its teleop numbers and closed 2.3x too fast. `sysid-fit` now fits it too, from the same recording: 4.2° → 0.50° on free opening and closing.
 
 **1d. Check a real grasp.** Done with the new servos: the recorded real picks end as before. The twin is frozen on that.
 
@@ -303,6 +305,16 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 **Gate:** at least 70/100 with `./robot sim-eval` in the live twin. Below 50, stop and look at the failures.
 
 ## Phase 7: real arm
+
+**First try (2026-12-31, `student1`): 2 of 10** on seeds 1000–1009, 7 of the 8 failures "never picked up" (videos on the Hub, private: `zetanschy/sgs_rl_student_cap_to_cup_1it`). The cause is the gripper's speed, tested on the same 10 stages in the live twin:
+
+| Gripper in the twin | Won |
+|---|---|
+| as it was trained with, 4.2 rad/s | 10 |
+| as the real one | 0 |
+| as the real one, and the policy waits while the gripper travels | 8 |
+
+On the arm the wait won 2 of 4. It was only a test and is not in the code: the next student learns the real speed. The wrist camera had not moved. **After the drop the page sends the arm home by itself, which can knock the cup over** (1 of the 2 wins; 2 of 8 in the twin).
 
 Supervised runs from the web UI at 1 rad/s, then 20 trials with `./robot real-eval` on the same stages. The policy has no "done" signal, so the operator or a timeout ends the run and the arm goes home by script.
 

@@ -73,3 +73,14 @@ def test_the_fit_finds_a_known_servo(scene, servo, plan):
     got, want = (dict(zip(S.NAMES, np.exp(S.to_x(s)))) for s in (found, true))
     for n in ("kp", "damping", "friction", "load friction", "dead time"):
         assert got[n] == pytest.approx(want[n], rel=0.05), n
+
+
+def test_the_fit_finds_a_slow_gripper(scene, servo, plan):
+    """2026-12-31: the twin's gripper closed 2.3x faster than the real one, and nothing refitted it."""
+    true = servo.with_joint("Jaw", kd=0.2, damping=0.65, armature=0.026)
+    fast = servo.with_joint("Jaw", kd=0.77, damping=0.06, armature=0.0065)
+    segs = S.segments(record(scene, true, plan, ("gripper",)), {}, scene, servo.max_velocity)
+    found = S.fit_jaw(fast, segs)
+    assert S.score(fast, segs)["gripper"][5] > 2.0 and S.score(found, segs)["gripper"][5] < 0.15
+    assert found.joint("Jaw").damping == pytest.approx(0.65, rel=0.1)
+    assert found.joint("Pitch") == fast.joint("Pitch")
