@@ -21,10 +21,10 @@ What we are about to try, why, and what each phase must reach before the next on
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **Corrected on 2026-12-31:** the gripper closed 2.3x too fast (4.2 rad/s, really 1.85). Frozen again with that |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4. Train the teacher | **done again** (2026-12-31), from nothing, with new start states and the real gripper speed: stages A to D, `jaw_stageD2/model_2000`. 510 of 512 layouts on the same bench. It counts on the arm stopping after the drop |
+| 4. Train the teacher | **third one in training** (2026-12-31), from nothing: it ends with the arm home, and the cap and the cup start wherever the arm reaches (Phase 4). Stages A to C done. The one in use is the second, `jaw_stageD2/model_2000`: 510 of 512 layouts on the same bench, the arm stopped after the drop |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **done again** (2026-12-31), from nothing: `students/student2/student.pt`. **98 of the 100 eval stages in the live twin** (gate: 70), 93 in mjlab, 100 in mjlab with pictures that look like the real ones and arrive as late |
-| 7. Real arm | first try, 2026-12-31: **2 of 10**, because of the gripper (Phase 7). **Next: `student2` on the arm** |
+| 6. Camera student | **done again** (2026-12-31), from nothing: `students/student2/student.pt`. **98 of the 100 eval stages in the live twin** (gate: 70), 93 in mjlab, 100 in mjlab with pictures that look like the real ones and arrive as late. **Next: two more from the third teacher,** without and with 3 s of memory (`dagger.py --past 30`) |
+| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20** (gate: 12). What it lost on is what the third teacher is for (Phase 7) |
 
 ## Context
 
@@ -84,23 +84,25 @@ Measured on 2026-12-30 with the identified servos.
 
 | Term | Weight |
 |---|---|
-| Success: cap inside the cup and no finger touching it (ends the episode) | +100 |
+| Success: cap inside the cup, no finger touching it, and the arm back at rest (ends the episode, 15 s at most) | +100 |
 | Failure: cup tipped, cap out of reach, or abnormal joint speed (ends the episode) | −1 |
 | Action size / action change / joint speed | −1e-5 / −1e-4 / −1e-4 |
 
-Going home is no longer learned: a scripted move does it after the drop.
+The way home is part of the task since the third teacher: on the real arm a scripted move home knocked the cup over after 3 of 11 wins. In stage A only, each start is judged on its own part: at home if it began with the cap in the cup, else as soon as the cap is in it.
 
-**2. Start states, computed once offline.** 32,768 states, in five equal families, made from the twin's geometry and a script:
+**2. Start states, computed once offline.** 32,768 states, in six equal families, made from the twin's geometry and a script:
 
 | Family | Cap | Arm |
 |---|---|---|
+| Home | in the cup | half just over the cup, its hand open; half on its way, any part of the line from a random pose to rest |
 | Near goal | over the cup, from 2 cm below the rim to 3 cm above it | gripper closed on it: open, it would touch the cup |
-| Held | in the gripper, in the air | random poses |
+| Held | in the gripper, in the air; in half, the cup is 0–15 cm away | random poses |
 | Near object | on the table | a quarter closed on it; the rest open, spread evenly from around it to about 12 cm away |
-| Anywhere | on the table, normal layouts | random poses, including the real rest pose |
+| Anywhere | on the table: half anywhere, a quarter beside the cup, a quarter under the arm | random poses; a quarter at rest |
 | Scripted | moments of a script's successful runs | the same moment, every phase as likely |
 
 - **How:** draw random joints, solve the shoulder for the height wanted, and put the cap (and cup, for near goal) where the fingers are; the 5-joint arm has no ordinary inverse kinematics. Hold the state still for 1 s and keep it only if nothing moved, nothing overlaps and it is not already solved, which is OmniReset's check.
+- **Where the cap and the cup go:** anywhere the arm reaches (42 cm) in the front camera's view, since the third teacher. Before, that was 42% of the cap's reach and 22% of the cup's, and never closer than 10 cm to each other; now 95% and 91%, down to touching (`ckpt/starts/where_cap_and_cup_start_new.png`). The eval stages are as they were.
 - **No old policy and no person's demonstrations, but a script.** The first run (stage A, 2026-12-30, 421 updates) had only the first four families. It solved nearly every start with the cap already gripped (94–99%) and almost none where it had to pick it up (2% with the gripper open, 0% from anywhere): 69% within 1 cm of the grasp, 16% at 1.5–2 cm, 0% beyond 3 cm, the same at updates 200 and 300. Only 1% of the bank was within 2 cm with the gripper open. So **near** is now spread evenly by distance, and a fifth family, **scripted**, takes moments of a script that does the task (over the cap, down, close, carry, let go), every phase as likely. The port says pick-ups were "never" learned without this. Only positions are used, never the script's actions.
 
 **3. The SGS sampler, with the port's settings.** It remembers how often each start ends in success and starts more often from those near 50%. Memory 16 episodes instead of 100, κ=3, T=1, 3% uniform, because on one GPU each state is visited only about 100–150 times in 12 h.
@@ -229,6 +231,21 @@ Stage D is what makes it ready for the real arm. Each of the 16,384 simulations 
 - **The two unknown weights in full:** cup 5–18 g, cap 1.5–3 g.
 - **Not varied:** the sizes of the cap (its height is known to ±2.3 mm) and the cup, the table's height, and the servos' dead zone.
 
+**The third teacher** (2026-12-31): home is the end, and the starts are wider. Starts of `anywhere`, no exploration noise, accurate physics; a win is the cap in the cup, the cup standing and the arm home.
+
+| Cap's distance from the cup's centre | A, update 700 | B, 1200 | C, 1400 |
+|---|---|---|---|
+| 4–7 cm, nearly touching | 58% | 85% | – |
+| 7–10 cm | 75% | 93% | – |
+| over 15 cm | 91–95% | 95–96% | 97% (over 10 cm) |
+| all | 84% | 94% | 95% |
+
+- **The eval stages and 200 more, C final (1700):** 297 of 300 with the arm home, 99 of the 100 stages. With every bench different: 257 of 300, 29 of the losses never picked the cap up. That is what stage D is for.
+- **What is left** is mostly the cup knocked over on the way to a cap right beside it. The edge of the reach is not the problem: 92% at 39–42 cm.
+- **Three runs were stopped early,** for two holes in the start states and the rule. Neither was fixed with a reward:
+  - No `home` start was within 0.6 rad of rest, so nothing was ever won. They now lie all along the way.
+  - With the whole task asked of every start, the way home was learned first, and by then the jaw opened at once in every state (+5, the limit is 2): `held` won 1.5% at update 300. More `held` starts near the cup did not change that. Judging each start on its own part in stage A did: 82% at update 200.
+
 **Results of the second teacher** (2026-12-31, the real gripper speed; 512 layouts from rest, the arm still after the drop)
 
 | | C | D | D2 |
@@ -300,7 +317,8 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 - **Network:** one ResNet-18 per camera (front 224×168, grip 160×120) from ImageNet's weights, plus the joint readings and the last action. While training it also tells, from the pictures alone, where the cap and the cup are, as UWLab's.
 - **Pictures:** the live twin's look, by MuJoCo's own renderer in 8 processes, drawn at every decision. Students trained on the GPU renderer's flat frames scored 0/20 in the live twin.
 - **What varies:** the bench of `-Sgs-Dr` (servos, frictions, weights, encoder offsets), one per env; the lights, colours and camera mounts per episode; exposure, blur, noise and zoom per picture. `ckpt/students/what_the_student_sees.png` shows them next to real frames.
-- **After the drop** the label is to hold still, so the student learns to stop, which the teacher never did.
+- **Once home** the label is to hold still, so the student learns to stop, which the teacher never did. (`student1` and `student2`: after the drop.)
+- **Memory** (`--past 30`): the student also reads what its eyes and joints told it in the last 3 s, through a GRU. Everything else is the same, to compare the two.
 - **Results of `student2`** (2026-12-31, 10M decisions, 20 s per try; `students/scores/student2*`). Both columns have the real gripper speed:
 
   | | `student1` | `student2` |
@@ -343,7 +361,20 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 
 On the arm the wait won 2 of 4. It was only a test and is not in the code: the next student learns the real speed. The wrist camera had not moved. **After the drop the page sends the arm home by itself, which can knock the cup over** (1 of the 2 wins; 2 of 8 in the twin).
 
-Supervised runs from the web UI at 1 rad/s, then 20 trials with `./robot real-eval` on the same stages. The policy has no "done" signal, so the operator or a timeout ends the run and the arm goes home by script.
+**Second try (2026-12-31, `student2`): 11 of 20** on seeds 1000–1019 (`zetanschy/sgs_rl_student_cap_to_cup_2it`, private). The 9 it lost, from the videos:
+
+| What happened | Trials |
+|---|---|
+| Missed the grasp, pushed the cap away or under the arm, and lost sight of it | 4 |
+| Dropped the cap beside the cup, then knocked the cup over trying again | 3 |
+| Hit the cup on the way | 1 |
+| Dragged the cap near the base and never closed on it | 1 |
+
+- **The cup was also knocked over after 4 of the 11 wins,** 3 of them by the scripted move home.
+- **Cups within 20 cm of the base** were knocked over by the policy in 5 of 7 trials, and in none of the other 13. In the twin: 3 of 60. Not explained yet; the Eval page would have to save the joint angles.
+- **It places the cap 24 mm off in the real first pictures,** 10 mm in the twin's. Most of it is the camera on the gripper: grey with a white light, where the twin's is plain black. `looks.py` now varies its colour and often adds a light; whether that is enough shows after the next training.
+
+Supervised runs from the web UI at 1 rad/s, then 20 trials with `./robot real-eval` on the same stages. The policy has no "done" signal, so the operator or a timeout ends the run.
 
 **Gate:** at least 12/20. If it falls far short, replay the real commands in the twin: joints disagree → back to Phase 1; joints agree but it misses → cameras or look.
 

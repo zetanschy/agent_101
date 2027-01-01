@@ -40,9 +40,11 @@ and update its status table when a phase ends.
 
 **Where it stands (2026-12-31):** the teacher and the camera student were trained again from nothing, in the
 twin with the real gripper speed. The first student, `student1`, had learned a gripper 2.3x too fast and won
-**2 of 10 on the real arm**. **`student2` has not been on the arm yet.**
+**2 of 10 on the real arm**; `student2` won **11 of 20**.
 
-**Next, on the arm PC:** 20 supervised trials of `student2`.
+**Next:** a third teacher is in training (`home_stage*`), again from nothing. An episode now ends with the
+arm home, and the cap and the cup start wherever the arm reaches, also side by side. From it come two
+students, without and with 3 s of memory (`dagger.py --past 30`), then 20 real trials of each.
 
 Scores in the corrected twin:
 
@@ -56,7 +58,8 @@ Scores in the corrected twin:
   (`students/`, `logs/so101_cap_to_mug_sgs/`).
 - **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student2.ts --episodes 20 --name student2`,
   which the web UI asks for before it loads a student on the arm, then `./robot real-eval`.
-- **After the drop the student holds still over the cup.** Take the cup away before sending the arm home.
+- **After the drop `student2` holds still over the cup.** Take the cup away before sending the arm home. The
+  next students go home themselves.
 
 **What it takes from where:**
 - **From OmniReset:** many kinds of start state (cap near the goal, in the gripper, near the

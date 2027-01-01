@@ -13,6 +13,8 @@ against travels inside it as contract.json, so nothing here is calibrated twice:
     lerobot goal. A zero action holds the target. The target starts where the arm is.
   * DECISIONS: `frames` 30 Hz targets each, the same step every time (dagger.py: 3, so
     10 Hz; student.py: 1). dagger.py's student also sees its last action (`last_action`).
+  * MEMORY: a student with `past` returns what it remembers beside its action, and gets it
+    back at the next decision. It starts with zeros.
 
 One call per 30 Hz frame: the student is a closed loop, no chunks.
 """
@@ -55,6 +57,7 @@ class StudentPolicy:
     def reset(self) -> None:
         self.target, self.calls = None, 0
         self.action = np.zeros(len(self.joints), dtype=np.float32)
+        self.past = torch.zeros(1, *self.contract["past"]) if "past" in self.contract else None
 
     def to_urdf(self, v: np.ndarray) -> np.ndarray:
         return np.radians(np.r_[v[:5] + self.offsets, self.grip_a + self.grip_b * v[5]])
@@ -84,7 +87,11 @@ class StudentPolicy:
             if self.contract.get("last_action"):
                 x.append(torch.from_numpy(self.action)[None])
             with torch.no_grad():
-                self.action = self.net(*x)[0].numpy()
+                if self.past is None:
+                    self.action = self.net(*x)[0].numpy()
+                else:
+                    act, self.past = self.net(*x, self.past)
+                    self.action = act[0].numpy()
         self.calls += 1
         step = np.clip(self.action * self.scale, self.clip[:, 0], self.clip[:, 1])
         self.target = np.clip(self.target + step, self.limits[:, 0], self.limits[:, 1])
@@ -106,7 +113,11 @@ if __name__ == "__main__":  # self-check: python scripts/openpi/student_policy.p
         act = p(obs)
     assert len(asked) == math.ceil(100 / p.frames), "one decision per `frames` calls"
     if p.contract.get("last_action"):
-        assert not asked[0][3].any() and torch.equal(asked[2][3], net(*asked[1])), "its last action"
+        out = net(*asked[1])
+        last = out if p.past is None else out[0]
+        assert not asked[0][3].any() and torch.equal(asked[2][3], last), "its last action"
+        if p.past is not None:
+            assert not asked[0][4].any() and torch.equal(asked[2][4], out[1]), "what it remembers"
     t = p.to_urdf(np.array([act[f"{j}.pos"] for j in p.joints]))
     assert np.all(t >= p.limits[:, 0] - 1e-9) and np.all(t <= p.limits[:, 1] + 1e-9), t
     assert np.all(np.abs(t - q) <= 100 * np.abs(p.clip).max(1) + 1e-9)
