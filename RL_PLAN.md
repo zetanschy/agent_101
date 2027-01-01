@@ -23,7 +23,7 @@ What we are about to try, why, and what each phase must reach before the next on
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
 | 4. Train the teacher | **third one done** (2026-12-31), from nothing: it ends with the arm home, and the cap and the cup start wherever the arm reaches (Phase 4). `home_stageD2/model_2400`: 291 of 300 layouts on the same bench, 295 with every bench different |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **297 of 300 layouts in mjlab with pictures about as late as the real ones**, the arm home every time, and **19 of 20 in the live twin**. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: in training |
+| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **299 of 300 layouts in mjlab with pictures as late as the real ones** (`student2` too), the arm home every time, and **19 of 20 in the live twin**. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: done, **level with it in those tests, and better with the real table's print in the picture** (296 to 267); not yet in the live twin |
 | 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20**; `student3` **14 of 20** (gate: 12), the arm home by itself after every win. What is left: the cap slips out of the closing gripper, and the cup gets knocked over (Phase 7). **Next: 20 trials of `student3_memory`,** on the same stages |
 
 ## Context
@@ -330,20 +330,26 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 - **What varies:** the bench of `-Sgs-Dr` (servos, frictions, weights, encoder offsets), one per env; the lights, colours and camera mounts per episode; exposure, blur, noise and zoom per picture. `ckpt/students/what_the_student_sees.png` shows them next to real frames.
 - **Once home** the label is to hold still, so the student learns to stop, which the teacher never did. (`student1` and `student2`: after the drop.)
 - **Memory** (`--past 30`): the student also reads what its eyes and joints told it in the last 3 s, through a GRU. Everything else is the same, to compare the two.
-- **Results of `student3`** (2026-12-31, no memory, 10M decisions, 2.6 h; 300 layouts in mjlab, 20 s per try). `student2` was scored again beside it, with today's looks:
+- **Results of `student3` and `student3_memory`** (2026-12-31, 10M decisions each, 2.6 and 2.8 h; 300 layouts in mjlab, 20 s per try). `student2` was scored again beside it, with today's looks:
 
-  | | `student2` | `student3` |
-  |---|---|---|
-  | Every bench and look different | 278 | **287** |
-  | of those, the arm home | 0 | **287** |
-  | cup knocked over | 13 | **5** |
-  | Same bench, pictures 1.5 frames late, about as the real ones | not scored | **297**, 99 of the eval stages |
-  | Same bench, pictures with no delay at all | 278 | 258 |
+  | | `student2` | `student3` | `student3_memory` |
+  |---|---|---|---|
+  | Every bench and look different | 278 | 287 | **289** |
+  | of those, the arm home | 0 | 287 | **289** |
+  | cup knocked over | 13 | 5 | **2** |
+  | Same bench, pictures as late as the real ones (eval stages) | 299 (100) | 299 (100) | 299 (99) |
+  | **The same, with the real table's print over the front picture** | **297** | 267 | **296** |
+  | Same bench, pictures with no delay at all | 278 | 258 | not scored |
+  | Real first pictures of the 20 trials: cup misplaced, typically (over 40 mm) | 15 mm (0) | 57 mm (14) | 36 mm (8) |
 
+  - **Memory's gain in the first rows is chance** (289 to 287). While training it was better from "cap anywhere" (90% to 86%).
+  - **The real table misplaces the cup for `student3`:** the faint green rings printed at the front picture's bottom left, and the glare at the top right. The twin's table has nearly the same print, as sharp, so what exactly differs is not known; its training puts cups there too, so it may take them for one. Painted out of the real pictures, the error is 22 mm for `student3` and 19 mm for the one with memory (the rings alone do it there), as in the simulator. The colour of the table and the video's compression change nothing. In the simulator with the real print, `student3` knocks over 28 cups of 300. On the arm it knocked over 3 of 20 (Phase 7); whether the print caused any of them is not checked. All of this is from `student2`'s trial pictures, and `student3`'s own were about 30% darker, which may help it: 20% darker, its cup error is 42 mm, not 57.
+  - **For the next student:** vary the table's own print and glare in `looks.py` (moved, stronger, weaker, other rings), not only its brightness and tint. These checks are scratch scripts, not in the repo.
   - **With no delay it knocks the cup over** (32 of its 42 losses), and a second run gave 258 again. No real camera is that fast: 2.3 (front) and 1.4 (grip) frames were measured. It trained on 0 to 3 frames, so none is the edge of what it knows, and the same bench also has the lightest cup (5 g). Changing only one of these mends it: 292 with a 10 g cup, 290 with varied looks and delays, 284 with a varied bench.
+  - **On the measured bench they are level,** and that `student2` won 11 of 20 on the arm: this test cannot tell which is better there.
   - **So `eval_student.py` without `--vary` is too strict:** its pictures have no delay. The late row and these three come from a scratch script, not in the repo.
-  - **In the live twin: 19 of 20** (2026-12-31, eval stages 1000–1019, `sim-eval --settle 8`, so that the way home counts), the arm home in all 20. In the lost one (1000) the cap was in the cup and the arm home, then the cup jumped off the table with nothing touching it: a fault of the simulator, cause unknown. In 1003 the cup lies on its side with the cap in it, and counts as won.
-  - **Still open:** whether it finds the cap better in the real first pictures (`student2`: 24 mm off).
+  - **`student3` in the live twin: 19 of 20** (2026-12-31, eval stages 1000–1019, `sim-eval --settle 8`, so that the way home counts), the arm home in all 20. In the lost one (1000) the cap was in the cup and the arm home, then the cup jumped off the table with nothing touching it: a fault of the simulator, cause unknown. In 1003 the cup lies on its side with the cap in it, and counts as won.
+  - **No student finds the cap well in the real first pictures:** 23 to 26 mm off for all three, 10 to 17 in the simulator. Still open.
 - **Results of `student2`** (2026-12-31, 10M decisions, 20 s per try; `students/scores/student2*`). Both columns have the real gripper speed:
 
   | | `student1` | `student2` |

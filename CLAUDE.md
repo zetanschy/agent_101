@@ -44,29 +44,30 @@ twin with the real gripper speed. The first student, `student1`, had learned a g
 
 A third teacher (`home_stageD2/model_2400`), again from nothing, ends an episode with the arm home, and its
 cap and cup start wherever the arm reaches, also side by side. Its first student, `student3`, won **14 of 20 on
-the real arm** (gate: 12), and the arm went home by itself after every win.
+the real arm** (gate: 12), and the arm went home by itself after every win. Its second, `student3_memory`, sees its
+last 3 s too (`dagger.py --past 30`): trained, not yet on the arm.
 
-**Next:** its second student, with 3 s of memory (`dagger.py --past 30`, `student3_memory`), is in training.
-Then 20 real trials of it on the same stages, 1000–1019.
+**Next:** 20 real trials of `student3_memory` on the same stages, 1000–1019, in the same light as `student3`'s.
 
 Scores in the corrected twin:
 
 | | What it sees | Scores |
 |---|---|---|
 | Third teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A to D, `home_stageD2/model_2400`) | the cap and the cup as points | 300 layouts in mjlab, the arm home: 291, and 295 with every bench different |
-| **Student `student3`** (`dagger.py`, 2.6 h) | the two cameras, the joints, its last action | 300 layouts in mjlab, the arm home: **297** with pictures about as late as the real ones, 287 with everything varied (`student2`: 278, never home). Live twin, eval stages 1000–1019: 19 of 20 |
+| **Student `student3`** (`dagger.py`, 2.6 h) | the two cameras, the joints, its last action | 300 layouts in mjlab, the arm home: **299** with pictures as late as the real ones, 287 with everything varied (`student2`: 299 and 278, never home), **267 with the real table's print in the picture**. Live twin, eval stages 1000–1019: 19 of 20 |
+| **Student `student3_memory`** (2.8 h) | the same, and its last 3 s | the same three tests in mjlab: 299, 289 and **296**. Not yet in the live twin |
 | `student2`, from the second teacher | the same | the 100 eval stages: 98 in the live twin |
 
-- **The students' files** are `student2.ts` and `student3.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
+- **The students' files** are `student2.ts`, `student3.ts` and `student3_memory.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
   download them into `sim/outputs/mjlab/students/`. The checkpoints are on the training PC only, under `/mnt/data/checkpoints/agent_101_mjlab`
   (`students/`, `logs/so101_cap_to_mug_sgs/`).
 - **`eval_student.py` without `--vary` is too strict:** its pictures have no delay, which no real camera does, and
   `student3` then wins only 258 of 300 ([RL_PLAN.md](RL_PLAN.md), Phase 6).
-- **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student3.ts --episodes 20 --settle 8 --name student3`,
+- **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student3_memory.ts --episodes 20 --settle 8 --name student3_memory`,
   which the web UI asks for before it loads a student on the arm, then `./robot real-eval`.
 - **After the drop `student2` holds still over the cup.** Take the cup away before sending the arm home.
-  `student3` goes home by itself: wait until the arm is there before stopping the trial, and give `sim-eval` `--settle 8`
-  (its default, 1 s, ends a trial before the way home).
+  `student3` and `student3_memory` go home by themselves: wait until the arm is there before stopping the trial, and give
+  `sim-eval` `--settle 8` (its default, 1 s, ends a trial before the way home).
 
 **What it takes from where:**
 - **From OmniReset:** many kinds of start state (cap near the goal, in the gripper, near the
