@@ -21,10 +21,10 @@ What we are about to try, why, and what each phase must reach before the next on
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **Corrected on 2026-12-31:** the gripper closed 2.3x too fast (4.2 rad/s, really 1.85). Frozen again with that |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4. Train the teacher | **third one done** (2026-12-31), from nothing: it ends with the arm home, and the cap and the cup start wherever the arm reaches (Phase 4). `home_stageD2/model_2400`: 291 of 300 layouts on the same bench, 295 with every bench different |
+| 4. Train the teacher | **fourth one done** (2027-01-01), from nothing: as the third (the arm home at the end, the cap and the cup wherever the arm reaches), for caps that slip and bend. `grip_stageD/model_2098`: 265 of 300 layouts with every bench different, where the third wins 223; 272 on the measured bench, where the third won 291 |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **299 of 300 layouts in mjlab with pictures as late as the real ones** (`student2` too), the arm home every time, and **19 of 20 in the live twin**. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: done, **level with it in those tests, and better with the real table's print in the picture** (296 to 267), and **19 of 20 in the live twin** too |
-| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20**; `student3` **14 of 20**; `student3_memory` **15 of 20** (gate: 12). Both bring the arm home by themselves after every win. **What is left is the grasp:** the cap slips out of the closing gripper (Phase 7) |
+| 6. Camera student | **`student4`** (2027-01-01), from the fourth teacher, with 3 s of memory: 268 of 300 layouts with every bench and look different, where `student3_memory` wins 235. On the measured bench 285 to 296, and 17 of 20 in the live twin: it knocks over more 5 g cups. Before it, **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **299 of 300 layouts in mjlab with pictures as late as the real ones** (`student2` too), the arm home every time, and **19 of 20 in the live twin**. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: done, **level with it in those tests, and better with the real table's print in the picture** (296 to 267), and **19 of 20 in the live twin** too |
+| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20**; `student3` **14 of 20**; `student3_memory` **15 of 20** (gate: 12). Both bring the arm home by themselves after every win. **What is left is the grasp:** the cap slips out of the closing gripper (Phase 7). `student4` is trained for that, and not yet on the arm |
 
 ## Context
 
@@ -229,6 +229,7 @@ Stage D is what makes it ready for the real arm. Each of the 16,384 simulations 
 - **The gripper's stiffness and damping ×0.5 to ×2,** as OmniReset, since 2026-12-31: its top speed then goes from 0.9 to 3.2 rad/s (the real one: 1.85).
 - **The ranges of [live/dr.py](sim/real2sim/live/dr.py)** for the rest: torque limit ±15%, joint reading error ±1°, friction of the fingers, cap, cup and table ±30%.
 - **The two unknown weights in full:** cup 5–18 g, cap 1.5–3 g.
+- **Since 2027-01-01, what the real trials showed (Phase 7):** friction between finger and cap 0.08–0.3 (it was 0.4 ±30%), the cap's open end bent in 0–6°, and the arm answering 0.36–5 frames late (it was 0.36–3).
 - **Not varied:** the sizes of the cap (its height is known to ±2.3 mm) and the cup, the table's height, and the servos' dead zone.
 
 **The third teacher** (2026-12-31): home is the end, and the starts are wider. Starts of `anywhere`, no exploration noise, accurate physics; a win is the cap in the cup, the cup standing and the arm home.
@@ -253,6 +254,21 @@ Stage D is what makes it ready for the real arm. Each of the 16,384 simulations 
 
   D was worth it: it learned the slow grippers. D2 was hardly: its gain on the 300 is within chance, so it was stopped at 2400 of 2698.
 - **What is left** is mostly the cup knocked over on the way to a cap right beside it. The edge of the reach is not the problem: 92% at 39–42 cm.
+
+**The fourth teacher** (2027-01-01, `grip_stageD/model_2098`): from nothing again, for caps that slip. Same start states, same rewards. A 900 updates, then straight to `-Sgs-Dr`: 500 updates at high entropy and 700 at low, no stage C. 5 h in all. With every bench different, the new way, 300 layouts:
+
+| | Won | Cap off the table | Cup knocked over |
+|---|---|---|---|
+| Third teacher (`home_stageD2/model_2400`) | 223 | 40 | 10 |
+| B, final (1399) | 254 | 28 | 11 |
+| D, 1800 | 269 | 16 | 7 |
+| **D, final (2098), the one in use** | **265** | **15** | 12 |
+
+About 4 in 100 of these benches cannot be won by gripping: the cap bends more than its friction can hold.
+
+**Its weakness is a light cup.** On the measured bench (a 5 g cup) it wins 272 of 300 and knocks over 27 cups; the third teacher won 291. It never trained on that bench alone with accurate physics, as stage C did. If the real cup turns out that light, add stage C back.
+
+**The third teacher, its early stops:**
 - **Three runs were stopped early,** for two holes in the start states and the rule. Neither was fixed with a reward:
   - No `home` start was within 0.6 rad of rest, so nothing was ever won. They now lie all along the way.
   - With the whole task asked of every start, the way home was learned first, and by then the jaw opened at once in every state (+5, the limit is 2): `held` won 1.5% at update 300. More `held` starts near the cup did not change that. Judging each start on its own part in stage A did: 82% at update 200.
@@ -330,6 +346,23 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 - **What varies:** the bench of `-Sgs-Dr` (servos, frictions, weights, encoder offsets), one per env; the lights, colours and camera mounts per episode; exposure, blur, noise and zoom per picture. `ckpt/students/what_the_student_sees.png` shows them next to real frames.
 - **Once home** the label is to hold still, so the student learns to stop, which the teacher never did. (`student1` and `student2`: after the drop.)
 - **Memory** (`--past 30`): the student also reads what its eyes and joints told it in the last 3 s, through a GRU. Everything else is the same, to compare the two.
+- **Results of `student4`** (2027-01-01, `--past 30`, 10M decisions, 3 h; 300 layouts in mjlab), beside `student3_memory` in the same, new simulator:
+
+  | | `student3_memory` | `student4` |
+  |---|---|---|
+  | **Every bench and look different** (slippery bent caps, late arm) | 235 | **268** |
+  | of those, caps with the open side up (144) | 95 | **116** |
+  | cap off the table / cup knocked over | 41 / 7 | **17 / 5** |
+  | **The cap as on the arm** (friction 0.1, bent 5°; arm 0.36 to 6 frames late) | 154 | **218** |
+  | of those, caps with the open side up (144) | 28 | **74** |
+  | Measured bench, pictures as late as the real ones | **296** | 285 |
+  | The same, with the real table's print | **296** | 281 |
+
+  - **The gains are real** (sign test: p = 0.0004 and p < 0.0001). So is the loss on the measured bench (p = 0.01).
+  - **That loss is the light cup:** 14 of the 15 are the cup knocked over, which its teacher does too. With a 10 g cup it wins 294, with 18 g 295. Less friction does not change it (285 at 0.2).
+  - **The first squeeze of an open-side-up cap is still the weak point.** In the "as on the arm" row it holds in 90 of 144 (`student3_memory`: 62 of 136), and at the identified delay in 14 of 27 (13 of 27). The rest of the gain is the cap staying on the table after a slip: 41 went off it, against 86.
+  - **Live twin: 17 of 20** (stages 1000–1019, `--settle 8`; 19 for the two before it). All 3 lost are the cup knocked over (1001, 1004, 1005): its cup weighs 5 g too.
+  - The "as on the arm" row, the late pictures, the print and the cup's weight are scratch scripts, not in the repo.
 - **Results of `student3` and `student3_memory`** (2026-12-31, 10M decisions each, 2.6 and 2.8 h; 300 layouts in mjlab, 20 s per try). `student2` was scored again beside it, with today's looks:
 
   | | `student2` | `student3` | `student3_memory` |
@@ -429,8 +462,17 @@ On the arm the wait won 2 of 4. It was only a test and is not in the code: the n
 | The cap came out just before it was over the cup and fell beside it | 1 (1) |
 
 - **The cup was not knocked over before the cap was lost in any trial** (`student3`: 3, `student2`: 4). In trial 13 it rocked hard after the drop and came back up.
-- **The grasp is what is left.** Where the pictures show it best (8 and 11), the fingertips close on the cap and it shoots out within 0.1 to 0.2 s. It costs time in many wins too. Why is not known: the twin's grip (friction, where the fingers touch the cap) has not been compared with these videos.
+- **The grasp is what is left.** Where the pictures show it best (8 and 11), the fingertips close on the cap and it shoots out within 0.1 to 0.2 s. It costs time in many wins too. Why: see below.
 - **Caps with the open side up may be harder:** 17 of 30 won over the last three students, against 23 of 30 with the closed side up. That can still be chance (p = 0.17).
+
+**Why the cap slips** (2027-01-01, the 20 videos of `student3_memory`, measured):
+
+- **The first squeeze held in 6 of 20 trials;** in the simulator of that day, nearly always. By the side that is up it won 9 of 10 with the closed side, 6 of 10 with the open one.
+- **A squeeze holds when the cap is centred** between the fingers (16 of 21) and fails when it is not (1 of 22). In the lost ones the gripper reaches the cap, then goes about 1 cm too far while the finger closes.
+- **The open side up slips because the plastic bends:** the finger pushes the rim in, the wall becomes a cone, and the cap shoots out. In the twin, friction 0.1 and 5° of bend lose the first grasp about as often as the arm does, and only with the open side up.
+- **The 1 cm too far is not explained.** In the twin an arm 4 to 6 frames late does it, but then the first squeeze also comes later than the real one. Not the cause: joint offsets of 2–3°, moved or zoomed cameras, the table's friction, pictures up to 3 frames late. The real trials keep no joint positions; with those saved, one could tell.
+
+`student4` is trained with all of it varied: slippery plastic, bent caps, a late arm.
 
 Supervised runs from the web UI at 1 rad/s, then 20 trials with `./robot real-eval` on the same stages. The policy has no "done" signal, so the operator or a timeout ends the run.
 
