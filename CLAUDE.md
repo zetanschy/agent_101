@@ -45,9 +45,9 @@ twin with the real gripper speed. The first student, `student1`, had learned a g
 A third teacher (`home_stageD2/model_2400`), again from nothing, ends an episode with the arm home, and its
 cap and cup start wherever the arm reaches, also side by side. Its first student, `student3`, won **14 of 20 on
 the real arm** (gate: 12), and the arm went home by itself after every win. Its second, `student3_memory`, sees its
-last 3 s too (`dagger.py --past 30`): trained, not yet on the arm.
+last 3 s too (`dagger.py --past 30`) and won **15 of 20**, the best so far, though one more win can be chance.
 
-**Next:** 20 real trials of `student3_memory` on the same stages, 1000–1019, in the same light as `student3`'s.
+**Next:** the grasp. In all 5 losses of `student3_memory` the cap got away from the gripper, mostly while it closed.
 
 Scores in the corrected twin:
 
@@ -55,7 +55,7 @@ Scores in the corrected twin:
 |---|---|---|
 | Third teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A to D, `home_stageD2/model_2400`) | the cap and the cup as points | 300 layouts in mjlab, the arm home: 291, and 295 with every bench different |
 | **Student `student3`** (`dagger.py`, 2.6 h) | the two cameras, the joints, its last action | 300 layouts in mjlab, the arm home: **299** with pictures as late as the real ones, 287 with everything varied (`student2`: 299 and 278, never home), **267 with the real table's print in the picture**. Live twin, eval stages 1000–1019: 19 of 20 |
-| **Student `student3_memory`** (2.8 h) | the same, and its last 3 s | the same three tests in mjlab: 299, 289 and **296**. Not yet in the live twin |
+| **Student `student3_memory`** (2.8 h) | the same, and its last 3 s | the same three tests in mjlab: 299, 289 and **296**. Live twin, the same 20 stages: 19 of 20 |
 | `student2`, from the second teacher | the same | the 100 eval stages: 98 in the live twin |
 
 - **The students' files** are `student2.ts`, `student3.ts` and `student3_memory.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:

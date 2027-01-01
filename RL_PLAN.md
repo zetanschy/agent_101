@@ -23,8 +23,8 @@ What we are about to try, why, and what each phase must reach before the next on
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
 | 4. Train the teacher | **third one done** (2026-12-31), from nothing: it ends with the arm home, and the cap and the cup start wherever the arm reaches (Phase 4). `home_stageD2/model_2400`: 291 of 300 layouts on the same bench, 295 with every bench different |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **299 of 300 layouts in mjlab with pictures as late as the real ones** (`student2` too), the arm home every time, and **19 of 20 in the live twin**. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: done, **level with it in those tests, and better with the real table's print in the picture** (296 to 267); not yet in the live twin |
-| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20**; `student3` **14 of 20** (gate: 12), the arm home by itself after every win. What is left: the cap slips out of the closing gripper, and the cup gets knocked over (Phase 7). **Next: 20 trials of `student3_memory`,** on the same stages |
+| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **299 of 300 layouts in mjlab with pictures as late as the real ones** (`student2` too), the arm home every time, and **19 of 20 in the live twin**. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: done, **level with it in those tests, and better with the real table's print in the picture** (296 to 267), and **19 of 20 in the live twin** too |
+| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20**; `student3` **14 of 20**; `student3_memory` **15 of 20** (gate: 12). Both bring the arm home by themselves after every win. **What is left is the grasp:** the cap slips out of the closing gripper (Phase 7) |
 
 ## Context
 
@@ -349,6 +349,7 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
   - **On the measured bench they are level,** and that `student2` won 11 of 20 on the arm: this test cannot tell which is better there.
   - **So `eval_student.py` without `--vary` is too strict:** its pictures have no delay. The late row and these three come from a scratch script, not in the repo.
   - **`student3` in the live twin: 19 of 20** (2026-12-31, eval stages 1000–1019, `sim-eval --settle 8`, so that the way home counts), the arm home in all 20. In the lost one (1000) the cap was in the cup and the arm home, then the cup jumped off the table with nothing touching it: a fault of the simulator, cause unknown. In 1003 the cup lies on its side with the cap in it, and counts as won.
+  - **`student3_memory` in the live twin: 19 of 20** (2027-01-01, the same stages and settings), the arm home and the cup standing after every win. The lost one (1005) is its own: the arm swings low on its way to the cap and hits the cup.
   - **No student finds the cap well in the real first pictures:** 23 to 26 mm off for all three, 10 to 17 in the simulator. Still open.
 - **Results of `student2`** (2026-12-31, 10M decisions, 20 s per try; `students/scores/student2*`). Both columns have the real gripper speed:
 
@@ -417,7 +418,19 @@ On the arm the wait won 2 of 4. It was only a test and is not in the code: the n
 - **The way home works:** after all 14 wins the arm was home by itself and the cup standing.
 - **The slipping is not only in the failures:** in many of the wins the first grasp slipped too, and the policy tried again. Not explained yet.
 - **Cups within about 20 cm of the base** were knocked over in 1 of 7 trials (`student2`: 5 of 7), and in 2 of the other 13.
-- **The front pictures were about 30% darker** than in `student2`'s trials. Use the same light for `student3_memory`.
+- **The front pictures were about 30% darker** than in `student2`'s trials. `student3_memory`'s were as dark.
+
+**Fourth try (2027-01-01, `student3_memory`): 15 of 20** on the same stages (`zetanschy/sgs_rl_student_cap_to_cup_4it`, private). It won 4 stages that `student3` lost, and lost 3 that it won (sign test, p = 1.00); against `student2`, 7 and 3 (p = 0.34). So 20 trials do not show that memory helps. In all 5 it lost, the cap got away from the gripper:
+
+| What happened | Trials |
+|---|---|
+| The cap slipped out of the closing gripper; in the end it went off the table | 3 (8, 11, 16) |
+| The cap slipped out on the way to the cup; the arm went after it and the cup fell over | 1 (7) |
+| The cap came out just before it was over the cup and fell beside it | 1 (1) |
+
+- **The cup was not knocked over before the cap was lost in any trial** (`student3`: 3, `student2`: 4). In trial 13 it rocked hard after the drop and came back up.
+- **The grasp is what is left.** Where the pictures show it best (8 and 11), the fingertips close on the cap and it shoots out within 0.1 to 0.2 s. It costs time in many wins too. Why is not known: the twin's grip (friction, where the fingers touch the cap) has not been compared with these videos.
+- **Caps with the open side up may be harder:** 17 of 30 won over the last three students, against 23 of 30 with the closed side up. That can still be chance (p = 0.17).
 
 Supervised runs from the web UI at 1 rad/s, then 20 trials with `./robot real-eval` on the same stages. The policy has no "done" signal, so the operator or a timeout ends the run.
 
