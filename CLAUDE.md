@@ -42,24 +42,29 @@ and update its status table when a phase ends.
 twin with the real gripper speed. The first student, `student1`, had learned a gripper 2.3x too fast and won
 **2 of 10 on the real arm**; `student2` won **11 of 20**.
 
-**Next:** a third teacher is in training (`home_stage*`), again from nothing. An episode now ends with the
-arm home, and the cap and the cup start wherever the arm reaches, also side by side. From it come two
-students, without and with 3 s of memory (`dagger.py --past 30`), then 20 real trials of each.
+A third teacher (`home_stageD2/model_2400`), again from nothing, ends an episode with the arm home, and its
+cap and cup start wherever the arm reaches, also side by side. Its first student, `student3`, is done.
+
+**Next:** its second student, with 3 s of memory (`dagger.py --past 30`, `student3_memory`), is in training.
+Then 20 real trials of each, on the same stages.
 
 Scores in the corrected twin:
 
 | | What it sees | Scores |
 |---|---|---|
-| Teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A to D, `jaw_stageD2/model_2000`) | the cap and the cup as points | 510 of 512 layouts in mjlab, the arm held still after the drop |
-| **Student `student2`** (`dagger.py`, 2.8 h) | the two cameras, the joints, its last action | the 100 eval stages: 93 in mjlab, **98 in the live twin** (`student1`: 0 in mjlab) |
+| Third teacher, `Mjlab-CapToMug-So101-Twin-Sgs` (stages A to D, `home_stageD2/model_2400`) | the cap and the cup as points | 300 layouts in mjlab, the arm home: 291, and 295 with every bench different |
+| **Student `student3`** (`dagger.py`, 2.6 h) | the two cameras, the joints, its last action | 300 layouts in mjlab, the arm home: **297** with pictures about as late as the real ones, 287 with everything varied (`student2`: 278, never home). Not yet in the live twin |
+| `student2`, from the second teacher | the same | the 100 eval stages: 98 in the live twin |
 
-- **The student's file** is `student2.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
-  download it into `sim/outputs/mjlab/students/`. The checkpoints are on the training PC only, under `/mnt/data/checkpoints/agent_101_mjlab`
+- **The students' files** are `student2.ts` and `student3.ts` in the private Hub repo `zetanschy/rl_sgs_student_cap_to_cup`:
+  download them into `sim/outputs/mjlab/students/`. The checkpoints are on the training PC only, under `/mnt/data/checkpoints/agent_101_mjlab`
   (`students/`, `logs/so101_cap_to_mug_sgs/`).
-- **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student2.ts --episodes 20 --name student2`,
+- **`eval_student.py` without `--vary` is too strict:** its pictures have no delay, which no real camera does, and
+  `student3` then wins only 258 of 300 ([RL_PLAN.md](RL_PLAN.md), Phase 6).
+- **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student3.ts --episodes 20 --name student3`,
   which the web UI asks for before it loads a student on the arm, then `./robot real-eval`.
-- **After the drop `student2` holds still over the cup.** Take the cup away before sending the arm home. The
-  next students go home themselves.
+- **After the drop `student2` holds still over the cup.** Take the cup away before sending the arm home.
+  `student3` goes home by itself.
 
 **What it takes from where:**
 - **From OmniReset:** many kinds of start state (cap near the goal, in the gripper, near the
@@ -83,8 +88,8 @@ The student is trained and scored from `thirdparty/mjlab`, with
 `env -u PYTHONPATH MUJOCO_GL=egl uv run --frozen --no-sync python` before each:
 
 ```bash
-scripts/so101_twin/dagger.py --teacher <teacher>/model_2000.pt --out <students>/student2   # 10M decisions, 2.6 h on the 5090; ends by writing student.ts
-scripts/so101_twin/eval_student.py --checkpoint <students>/student2/student.pt --out <scores>/student2 --stages 300 [--vary]
+scripts/so101_twin/dagger.py --teacher <teacher>/model_2400.pt --out <students>/student3 [--past 30]   # 10M decisions, 2.6 h on the 5090; ends by writing student.ts
+scripts/so101_twin/eval_student.py --checkpoint <students>/student3/student.pt --out <scores>/student3 --stages 300 [--vary]
 ```
 
 `success/alone` in W&B is the score to trust: those envs are the student's alone and never trained on.

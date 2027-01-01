@@ -21,10 +21,10 @@ What we are about to try, why, and what each phase must reach before the next on
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **Corrected on 2026-12-31:** the gripper closed 2.3x too fast (4.2 rad/s, really 1.85). Frozen again with that |
 | 2. Build the task | done (2026-12-30): start states, reward, sampler, 10 Hz action, in `Mjlab-CapToMug-So101-Twin-Sgs` |
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
-| 4. Train the teacher | **third one in training** (2026-12-31), from nothing: it ends with the arm home, and the cap and the cup start wherever the arm reaches (Phase 4). Stages A to C done. The one in use is the second, `jaw_stageD2/model_2000`: 510 of 512 layouts on the same bench, the arm stopped after the drop |
+| 4. Train the teacher | **third one done** (2026-12-31), from nothing: it ends with the arm home, and the cap and the cup start wherever the arm reaches (Phase 4). `home_stageD2/model_2400`: 291 of 300 layouts on the same bench, 295 with every bench different |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **done again** (2026-12-31), from nothing: `students/student2/student.pt`. **98 of the 100 eval stages in the live twin** (gate: 70), 93 in mjlab, 100 in mjlab with pictures that look like the real ones and arrive as late. **Next: two more from the third teacher,** without and with 3 s of memory (`dagger.py --past 30`) |
-| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20** (gate: 12). What it lost on is what the third teacher is for (Phase 7) |
+| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **297 of 300 layouts in mjlab with pictures about as late as the real ones**, the arm home every time; not yet in the live twin. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: in training |
+| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20** (gate: 12). What it lost on is what the third teacher is for (Phase 7). **Next: 20 trials each of `student3` and `student3_memory`,** on the same stages |
 
 ## Context
 
@@ -241,6 +241,17 @@ Stage D is what makes it ready for the real arm. Each of the 16,384 simulations 
 | all | 84% | 94% | 95% |
 
 - **The eval stages and 200 more, C final (1700):** 297 of 300 with the arm home, 99 of the 100 stages. With every bench different: 257 of 300, 29 of the losses never picked the cap up. That is what stage D is for.
+- **Stage D, and 200 updates more (D2).** The last two columns are 2,048 `anywhere` starts, every bench different:
+
+  | | Same bench, 300 | Every bench different, 300 | `anywhere` | the slowest fifth of the grippers |
+  |---|---|---|---|---|
+  | C, final (1699) | 297 | 257 | 81% | 45% |
+  | D, final (2198) | 290 | 288 | 91.5% | 85% |
+  | D2, 2300 | 295 | 290 | 91% | 84% |
+  | **D2, 2400, the one in use** | 291 | **295** | 91% | 84% |
+  | The second teacher (the drop is enough) | 297 | 298 | – | – |
+
+  D was worth it: it learned the slow grippers. D2 was hardly: its gain on the 300 is within chance, so it was stopped at 2400 of 2698.
 - **What is left** is mostly the cup knocked over on the way to a cap right beside it. The edge of the reach is not the problem: 92% at 39–42 cm.
 - **Three runs were stopped early,** for two holes in the start states and the rule. Neither was fixed with a reward:
   - No `home` start was within 0.6 rad of rest, so nothing was ever won. They now lie all along the way.
@@ -319,6 +330,19 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 - **What varies:** the bench of `-Sgs-Dr` (servos, frictions, weights, encoder offsets), one per env; the lights, colours and camera mounts per episode; exposure, blur, noise and zoom per picture. `ckpt/students/what_the_student_sees.png` shows them next to real frames.
 - **Once home** the label is to hold still, so the student learns to stop, which the teacher never did. (`student1` and `student2`: after the drop.)
 - **Memory** (`--past 30`): the student also reads what its eyes and joints told it in the last 3 s, through a GRU. Everything else is the same, to compare the two.
+- **Results of `student3`** (2026-12-31, no memory, 10M decisions, 2.6 h; 300 layouts in mjlab, 20 s per try). `student2` was scored again beside it, with today's looks:
+
+  | | `student2` | `student3` |
+  |---|---|---|
+  | Every bench and look different | 278 | **287** |
+  | of those, the arm home | 0 | **287** |
+  | cup knocked over | 13 | **5** |
+  | Same bench, pictures 1.5 frames late, about as the real ones | not scored | **297**, 99 of the eval stages |
+  | Same bench, pictures with no delay at all | 278 | 258 |
+
+  - **With no delay it knocks the cup over** (32 of its 42 losses), and a second run gave 258 again. No real camera is that fast: 2.3 (front) and 1.4 (grip) frames were measured. It trained on 0 to 3 frames, so none is the edge of what it knows, and the same bench also has the lightest cup (5 g). Changing only one of these mends it: 292 with a 10 g cup, 290 with varied looks and delays, 284 with a varied bench.
+  - **So `eval_student.py` without `--vary` is too strict:** its pictures have no delay. The late row and these three come from a scratch script, not in the repo.
+  - **Still open:** whether it finds the cap better in the real first pictures (`student2`: 24 mm off), and the live twin's score.
 - **Results of `student2`** (2026-12-31, 10M decisions, 20 s per try; `students/scores/student2*`). Both columns have the real gripper speed:
 
   | | `student1` | `student2` |
