@@ -71,6 +71,8 @@ Scores in the corrected twin:
   `student3` then wins only 258 of 300 ([RL_PLAN.md](RL_PLAN.md), Phase 6).
 - **On the arm PC:** `./robot sim-eval --policy /workspace/sim/outputs/mjlab/students/student4.ts --episodes 20 --settle 8 --name student4`,
   which the web UI asks for before it loads a student on the arm, then `./robot real-eval`.
+- **Both save every student trial's joints** at 30 Hz, beside its video, in the same format: `videos/trial_NNN_joints.csv`
+  (when read and sent, position, goal, the student's raw action; `student_policy.save_log`). pi0.5's trials have none.
 - **After the drop `student2` holds still over the cup.** Take the cup away before sending the arm home.
   `student3`, `student3_memory` and `student4` go home by themselves: wait until the arm is there before stopping the trial, and give
   `sim-eval` `--settle 8` (its default, 1 s, ends a trial before the way home).

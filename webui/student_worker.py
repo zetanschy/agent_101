@@ -120,7 +120,7 @@ def main() -> int:
                 if trial is not None and tick - trial["t0"] >= trial["timeout"]:
                     trial["reason"] = "timeout"
                     break
-                robot.send_action(policy(robot.get_observation()))
+                policy.step(robot)
                 lat.append(time.perf_counter() - tick)
                 if len(lat) % (5 * fps) == 0:
                     print(f"student {len(lat)} steps, read+infer+send {statistics.mean(lat) * 1000:.0f} ms",
@@ -132,6 +132,10 @@ def main() -> int:
             if trial is not None:
                 if preview is not None:
                     preview.record(None)
+                try:
+                    policy.save_log(trial["video"][:-4] + "_joints.csv")
+                except OSError as e:  # EVAL_DONE must still go out, or the page waits forever
+                    print(f"no joint log: {e}", flush=True)
                 print("EVAL_DONE " + json.dumps({
                     "duration": round(time.perf_counter() - trial["t0"], 2), "reason": trial["reason"],
                     "inferences": len(lat),

@@ -470,7 +470,7 @@ On the arm the wait won 2 of 4. It was only a test and is not in the code: the n
 - **The first squeeze held in 6 of 20 trials;** in the simulator of that day, nearly always. By the side that is up it won 9 of 10 with the closed side, 6 of 10 with the open one.
 - **A squeeze holds when the cap is centred** between the fingers (16 of 21) and fails when it is not (1 of 22). In the lost ones the gripper reaches the cap, then goes about 1 cm too far while the finger closes.
 - **The open side up slips because the plastic bends:** the finger pushes the rim in, the wall becomes a cone, and the cap shoots out. In the twin, friction 0.1 and 5° of bend lose the first grasp about as often as the arm does, and only with the open side up.
-- **The 1 cm too far is not explained.** In the twin an arm 4 to 6 frames late does it, but then the first squeeze also comes later than the real one. Not the cause: joint offsets of 2–3°, moved or zoomed cameras, the table's friction, pictures up to 3 frames late. The real trials keep no joint positions; with those saved, one could tell.
+- **The 1 cm too far is not explained.** In the twin an arm 4 to 6 frames late does it, but then the first squeeze also comes later than the real one. Not the cause: joint offsets of 2–3°, moved or zoomed cameras, the table's friction, pictures up to 3 frames late. Those trials kept no joint positions, which could tell; since `student4` every trial saves them (`videos/trial_NNN_joints.csv`).
 
 `student4` is trained with all of it varied: slippery plastic, bent caps, a late arm.
 

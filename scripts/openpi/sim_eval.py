@@ -52,7 +52,9 @@ OUTPUT: outputs/sim_eval/<run>/
     report.md        success rate (95% Wilson interval), by cause, by where things started
     map.jpg          every trial's start on the overhead camera (cap dot, mug ring),
                      coloured by outcome
-    videos/          every failure, plus the first few successes (front | grip, 10 fps)
+    videos/          every failure, plus the first few successes (front | grip, 10 fps); and every
+                     trial's joints at 30 Hz when the policy is a student (trial_NNN_joints.csv,
+                     the same file the Eval page writes on the arm: student_policy.save_log)
 """
 
 from __future__ import annotations
@@ -362,7 +364,7 @@ def run(a) -> pathlib.Path:
                 frames.append(np.concatenate([cv2.resize(obs["front"], (320, 240)), cv2.resize(obs["grip"], (320, 240))], 1))
             if student:  # one action per frame, from this frame's observation
                 t0 = time.perf_counter()
-                robot.send_action(chunker(robot.get_observation()))
+                chunker.step(robot)
                 lat.append(time.perf_counter() - t0)
             else:
                 sched.set_horizon(a.actions, in_flight=pending is not None)
@@ -388,6 +390,8 @@ def run(a) -> pathlib.Path:
             precise_sleep(max(1.0 / FPS - (time.perf_counter() - tick), 0.0))
         if pending is not None:
             pending.result()  # let it land: the next trial's chunker.reset() must not race it
+        if student:
+            chunker.save_log(out / "videos" / f"trial_{i:03d}_joints.csv")
         cause, feats = classify(trace, success) if target is None else classify_organizer(trace, success, target, z0)
         rec = {"trial": i, "seed": seed, "success": success, "cause": cause,
                "t_success": round(t_success, 2) if t_success is not None else None,
