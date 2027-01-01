@@ -15,7 +15,7 @@ What we are about to try, why, and what each phase must reach before the next on
 
 **Status** (update it when a phase ends)
 
-| Phase | State on 2026-12-31 |
+| Phase | State on 2027-01-01 |
 |---|---|
 | 0. Get ready: both repos in step | done |
 | 1. Make the twin match the bench | done: servos identified, new cup measured, cap's size settled. Nothing here can weigh the cup and the cap, so training varies their weights. **Corrected on 2026-12-31:** the gripper closed 2.3x too fast (4.2 rad/s, really 1.85). Frozen again with that |
@@ -23,8 +23,8 @@ What we are about to try, why, and what each phase must reach before the next on
 | 3. Baseline and fast settings | done (2026-12-30): **16,384 envs × 8 steps, as the fast port**, in 9.6 GB |
 | 4. Train the teacher | **third one done** (2026-12-31), from nothing: it ends with the arm home, and the cap and the cup start wherever the arm reaches (Phase 4). `home_stageD2/model_2400`: 291 of 300 layouts on the same bench, 295 with every bench different |
 | 5. Our own fast simulator | not started |
-| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **297 of 300 layouts in mjlab with pictures about as late as the real ones**, the arm home every time; not yet in the live twin. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: in training |
-| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20** (gate: 12). What it lost on is what the third teacher is for (Phase 7). **Next: 20 trials each of `student3` and `student3_memory`,** on the same stages |
+| 6. Camera student | **two from the third teacher** (2026-12-31), from nothing. Without memory, `students/student3`: done, **297 of 300 layouts in mjlab with pictures about as late as the real ones**, the arm home every time, and **19 of 20 in the live twin**. With 3 s of memory (`dagger.py --past 30`), `students/student3_memory`: in training |
+| 7. Real arm | `student1` **2 of 10**, because of the gripper; `student2` **11 of 20**; `student3` **14 of 20** (gate: 12), the arm home by itself after every win. What is left: the cap slips out of the closing gripper, and the cup gets knocked over (Phase 7). **Next: 20 trials of `student3_memory`,** on the same stages |
 
 ## Context
 
@@ -342,7 +342,8 @@ The action unit was the blocker. The arm's speed limit cut an action at 0.67, so
 
   - **With no delay it knocks the cup over** (32 of its 42 losses), and a second run gave 258 again. No real camera is that fast: 2.3 (front) and 1.4 (grip) frames were measured. It trained on 0 to 3 frames, so none is the edge of what it knows, and the same bench also has the lightest cup (5 g). Changing only one of these mends it: 292 with a 10 g cup, 290 with varied looks and delays, 284 with a varied bench.
   - **So `eval_student.py` without `--vary` is too strict:** its pictures have no delay. The late row and these three come from a scratch script, not in the repo.
-  - **Still open:** whether it finds the cap better in the real first pictures (`student2`: 24 mm off), and the live twin's score.
+  - **In the live twin: 19 of 20** (2026-12-31, eval stages 1000–1019, `sim-eval --settle 8`, so that the way home counts), the arm home in all 20. In the lost one (1000) the cap was in the cup and the arm home, then the cup jumped off the table with nothing touching it: a fault of the simulator, cause unknown. In 1003 the cup lies on its side with the cap in it, and counts as won.
+  - **Still open:** whether it finds the cap better in the real first pictures (`student2`: 24 mm off).
 - **Results of `student2`** (2026-12-31, 10M decisions, 20 s per try; `students/scores/student2*`). Both columns have the real gripper speed:
 
   | | `student1` | `student2` |
@@ -397,6 +398,20 @@ On the arm the wait won 2 of 4. It was only a test and is not in the code: the n
 - **The cup was also knocked over after 4 of the 11 wins,** 3 of them by the scripted move home.
 - **Cups within 20 cm of the base** were knocked over by the policy in 5 of 7 trials, and in none of the other 13. In the twin: 3 of 60. Not explained yet; the Eval page would have to save the joint angles.
 - **It places the cap 24 mm off in the real first pictures,** 10 mm in the twin's. Most of it is the camera on the gripper: grey with a white light, where the twin's is plain black. `looks.py` now varies its colour and often adds a light; whether that is enough shows after the next training.
+
+**Third try (2027-01-01, `student3`): 14 of 20** on the same stages (`zetanschy/sgs_rl_student_cap_to_cup_3it`, private). It won 8 stages that `student2` lost, and lost 5 that `student2` won: with 20 trials the difference can still be chance (sign test, p = 0.58). The 6 it lost, from the videos:
+
+| What happened | Trials |
+|---|---|
+| Knocked the cup over with the cap in the gripper | 2 (5, 17) |
+| Knocked the cup over while reaching for the cap beside it | 1 (15) |
+| The cap slipped out of the closing gripper and off the table; in 12 it had first been dropped at the cup's edge | 2 (12, 16) |
+| The gripper stayed half open around the cap and never closed | 1 (11) |
+
+- **The way home works:** after all 14 wins the arm was home by itself and the cup standing.
+- **The slipping is not only in the failures:** in many of the wins the first grasp slipped too, and the policy tried again. Not explained yet.
+- **Cups within about 20 cm of the base** were knocked over in 1 of 7 trials (`student2`: 5 of 7), and in 2 of the other 13.
+- **The front pictures were about 30% darker** than in `student2`'s trials. Use the same light for `student3_memory`.
 
 Supervised runs from the web UI at 1 rad/s, then 20 trials with `./robot real-eval` on the same stages. The policy has no "done" signal, so the operator or a timeout ends the run.
 
